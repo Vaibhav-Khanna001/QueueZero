@@ -14,6 +14,11 @@ enum Role {
   PATIENT
 }
 
+enum SlotStatus {
+  AVAILABLE
+  BOOKED
+}
+
 model User {
   id             String   @id @default(uuid()) @db.Uuid
   name           String
@@ -22,6 +27,19 @@ model User {
   role           Role
   specialization String?
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  slots          Slot[]
 
   @@map("users")
+}
+
+model Slot {
+  id       String     @id @default(uuid()) @db.Uuid
+  doctorId String     @map("doctor_id") @db.Uuid
+  startsAt DateTime   @map("starts_at") @db.Timestamptz(3)
+  endsAt   DateTime   @map("ends_at") @db.Timestamptz(3)
+  status   SlotStatus @default(AVAILABLE)
+  doctor   User       @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, startsAt])
+  @@map("slots")
 }
