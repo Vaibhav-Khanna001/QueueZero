@@ -1,0 +1,10 @@
+// QueueZero data model. Models are added phase by phase; see the README for the full ER diagram.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
