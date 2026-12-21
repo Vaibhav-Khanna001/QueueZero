@@ -1,3 +1,4 @@
+import type React from 'react'
 import type { ReactNode } from 'react'
 
 export function Spinner({ className = 'size-5' }: { className?: string }) {
@@ -32,5 +33,65 @@ export function PageHeader({ title, subtitle }: { title: string; subtitle?: Reac
       <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{title}</h1>
       {subtitle && <p className="mt-1 text-slate-600">{subtitle}</p>}
     </header>
+  )
+}
+
+type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary' | 'danger'
+  loading?: boolean
+}
+
+const buttonStyles = {
+  primary: 'bg-teal-700 text-white hover:bg-teal-800 disabled:bg-teal-700/60',
+  secondary: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-60',
+  danger: 'bg-rose-600 text-white hover:bg-rose-700 disabled:bg-rose-600/60',
+}
+
+export function Button({
+  variant = 'primary',
+  loading = false,
+  disabled,
+  className = '',
+  children,
+  ...props
+}: ButtonProps) {
+  return (
+    <button
+      type="button"
+      {...props}
+      disabled={disabled || loading}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed ${buttonStyles[variant]} ${className}`}
+    >
+      {loading && <Spinner className="size-4" />}
+      {children}
+    </button>
+  )
+}
+
+type FieldProps = React.InputHTMLAttributes<HTMLInputElement> & {
+  label: string
+  hint?: string
+}
+
+export function Field({ label, hint, id, ...props }: FieldProps) {
+  const inputId = id ?? props.name
+  return (
+    <div>
+      <label htmlFor={inputId} className="block text-sm font-medium text-slate-700">
+        {label}
+      </label>
+      <input
+        id={inputId}
+        {...props}
+        className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+      />
+      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+    </div>
+  )
+}
+
+export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm ${className}`}>{children}</div>
   )
 }
