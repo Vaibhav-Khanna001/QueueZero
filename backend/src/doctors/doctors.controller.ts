@@ -1,4 +1,5 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import {
   DoctorsService,
   type DoctorSummary,
@@ -6,6 +7,7 @@ import {
 } from './doctors.service.js';
 import { SlotRangeQuery } from './dto/slot-range.query.js';
 
+@ApiTags('doctors')
 @Controller('doctors')
 export class DoctorsController {
   constructor(private readonly doctors: DoctorsService) {}

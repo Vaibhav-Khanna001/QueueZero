@@ -1,4 +1,5 @@
 import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -8,6 +9,8 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CreateSlotsDto } from './dto/create-slots.dto.js';
 import { SlotsService } from './slots.service.js';
 
+@ApiTags('slots')
+@ApiBearerAuth()
 @Controller('slots')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class SlotsController {
