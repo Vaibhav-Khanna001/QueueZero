@@ -111,28 +111,30 @@ function Schedule({ doctorId, day, onDayChange }: ScheduleProps) {
   const [cancelling, setCancelling] = useState<Appointment | null>(null)
   const dayStart = new Date(`${day}T00:00`)
 
-  const slots = useQuery({
+  // Slots and appointments are fetched together so a booked slot always has its patient.
+  const schedule = useQuery({
     queryKey: [...queryKeys.slots(doctorId), day],
-    queryFn: () => doctorsApi.slots(doctorId, dayStart.toISOString(), addDays(dayStart, 1).toISOString()),
+    queryFn: async () => {
+      const [slots, appointments] = await Promise.all([
+        doctorsApi.slots(doctorId, dayStart.toISOString(), addDays(dayStart, 1).toISOString()),
+        appointmentsApi.mine(),
+      ])
+      return { slots, appointments }
+    },
     enabled: doctorId !== '',
-    refetchInterval: 30_000,
-  })
-  const appointments = useQuery({
-    queryKey: queryKeys.myAppointments,
-    queryFn: appointmentsApi.mine,
     refetchInterval: 30_000,
   })
 
   // The confirmed appointment holding each booked slot.
   const bySlot = useMemo(() => {
     const map = new Map<string, Appointment>()
-    for (const a of appointments.data ?? []) if (a.status === 'CONFIRMED') map.set(a.slotId, a)
+    for (const a of schedule.data?.appointments ?? []) if (a.status === 'CONFIRMED') map.set(a.slotId, a)
     return map
-  }, [appointments.data])
+  }, [schedule.data])
 
-  const list = slots.data ?? []
+  const list = schedule.data?.slots ?? []
   const booked = list.filter((s) => s.status === 'BOOKED').length
-  const fetchedAt = slots.dataUpdatedAt
+  const fetchedAt = schedule.dataUpdatedAt
   const shift = (days: number) => onDayChange(toDateKey(addDays(dayStart, days)))
 
   return (
@@ -164,9 +166,9 @@ function Schedule({ doctorId, day, onDayChange }: ScheduleProps) {
         </div>
       </div>
 
-      {(slots.error || appointments.error) && <ErrorBanner>{messageOf(slots.error ?? appointments.error)}</ErrorBanner>}
+      {schedule.error && <ErrorBanner>{messageOf(schedule.error)}</ErrorBanner>}
 
-      {slots.isPending || appointments.isPending ? (
+      {schedule.isPending ? (
         <div className="flex justify-center py-16 text-teal-700">
           <Spinner className="size-7" />
         </div>

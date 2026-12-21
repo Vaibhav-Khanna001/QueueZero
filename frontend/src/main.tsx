@@ -10,7 +10,7 @@ import './index.css'
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 30_000,
+      // staleTime stays at the default 0: slots and bookings change under us, so views refetch on mount and focus.
       // Retry network and server errors, not 4xx: those won't fix themselves.
       retry: (failureCount, error) =>
         failureCount < 2 && !(error instanceof ApiError && error.status >= 400 && error.status < 500),
