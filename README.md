@@ -22,7 +22,7 @@ QueueZero is a small, complete booking system built around getting that one thin
 - Cancel an appointment, which frees the slot for someone else
 
 **For patients**
-- Browse doctors by specialization and see open slots for any day
+- Search doctors by name or specialization and see their open slots for the next 7 days; the slot grid refreshes every 30 seconds and when you come back to the tab
 - Book a slot in two clicks, with an optional reason for the visit
 - See upcoming and past appointments, and cancel the ones they can't make
 
@@ -100,7 +100,7 @@ flowchart LR
     ORM --> PG[("PostgreSQL 16")]
 ```
 
-Each request passes through the same pipeline: validation pipe → JWT auth guard → roles guard → controller → service → Prisma.
+Each request passes through the same pipeline: JWT auth guard → roles guard → validation pipe → controller → service → Prisma. Guards run before validation, so a patient calling a doctor-only endpoint gets `403` even with an invalid body.
 
 ## Data model
 
@@ -147,7 +147,7 @@ Base URL: `http://localhost:3000/api`. Interactive docs: `http://localhost:3000/
 | POST | `/auth/login` | Public | Exchange email and password for a JWT |
 | GET | `/auth/me` | Signed in | The current user |
 | GET | `/doctors` | Public | Doctors with their specialization |
-| GET | `/doctors/:id/slots?from=&to=` | Public | A doctor's slots in a time range (default: the next 7 days) |
+| GET | `/doctors/:id/slots?from=&to=` | Public | A doctor's slots starting in `[from, to)` (default: the next 7 days) |
 | POST | `/slots` | Doctor | Publish an availability window, split into slots |
 | POST | `/appointments` | Patient | Book a slot (`409` if it was just taken) |
 | GET | `/appointments/me` | Signed in | Patients: their bookings. Doctors: bookings on their slots |
@@ -166,7 +166,7 @@ curl -X POST http://localhost:3000/api/appointments \
 
 ## Getting started
 
-**Prerequisites:** Node.js 20 or later, and Docker.
+**Prerequisites:** Node.js 20.19 or later (or 22.12+), and Docker.
 
 ```bash
 git clone https://github.com/Vaibhav-Khanna001/QueueZero.git
@@ -183,7 +183,7 @@ npx prisma migrate dev
 npm run seed
 npm run start:dev
 
-# 3. Frontend, in a second terminal: http://localhost:5173
+# 3. Frontend, in a second terminal from the QueueZero folder: http://localhost:5173
 cd frontend
 cp .env.example .env
 npm install
@@ -218,6 +218,10 @@ cd backend
 npm run test:e2e   # needs the database running; includes the concurrent-booking test
 ```
 
+The e2e tests boot the real app (same validation, guards and CORS as `npm run start:dev`) against the database in `DATABASE_URL`. The booking test creates its own doctor and 25 patients and deletes them when it finishes.
+
+API docs are generated from the code with Swagger and served at `http://localhost:3000/api/docs` (raw OpenAPI JSON at `/api/docs-json`). Click **Authorize** and paste an `accessToken` from `/auth/login` to try the protected endpoints.
+
 ## Project structure
 
 ```
@@ -234,22 +238,27 @@ QueueZero/
 │   │   ├── slots/              # publishing availability
 │   │   ├── appointments/       # booking and cancellation transactions
 │   │   ├── health/
+│   │   ├── common/             # shared validators and transforms
 │   │   ├── prisma/             # PrismaService
-│   │   └── main.ts             # prefix, validation, CORS, Swagger
+│   │   ├── app.setup.ts        # prefix, validation, CORS, Swagger (shared with the e2e tests)
+│   │   └── main.ts
 │   └── test/
-│       └── booking.e2e-spec.ts
+│       ├── booking.e2e-spec.ts # 25 concurrent bookings for one slot
+│       └── health.e2e-spec.ts
 └── frontend/                   # React + Vite
     └── src/
         ├── api/                # typed API client
         ├── auth/               # auth context and protected routes
         ├── pages/              # login, register, doctors, slots, appointments, dashboard
-        └── components/
+        ├── components/
+        └── lib/                # date helpers (local time ↔ UTC)
 ```
 
 ## Design decisions
 
 - **A conditional update instead of check-then-insert.** Reading a slot and then writing to it leaves a gap that concurrent requests slip through. A single conditional `UPDATE` closes the gap with a row lock that lasts only as long as the transaction.
 - **A conditional update instead of `SERIALIZABLE` isolation.** Serializable isolation would also be correct, but the losing transaction fails with a serialization error that has to be retried. The conditional update gives a clear yes or no on the first attempt.
+- **Publishing slots is serialized per doctor.** The overlap check and the insert run in one transaction under a per-doctor advisory lock, so two publish requests sent at once can't both pass the check and create overlapping slots.
 - **Constraints in the database as well as the code.** The partial unique index and `UNIQUE (doctor_id, starts_at)` keep the data correct even if a bug reaches the application layer.
 - **Times stored as `timestamptz` in UTC.** The browser converts to and from local time, so the API never has to guess a time zone.
 - **UUID primary keys.** IDs in URLs can't be guessed by counting (`/appointments/1`, `/appointments/2`, ...).
@@ -268,4 +277,4 @@ QueueZero/
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE).
