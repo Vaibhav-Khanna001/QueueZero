@@ -1,0 +1,23 @@
+name: queuezero
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: queuezero
+      POSTGRES_PASSWORD: queuezero
+      POSTGRES_DB: queuezero
+    ports:
+      # Override the host port with POSTGRES_PORT in a root .env file if 5432 is taken.
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U queuezero -d queuezero"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
