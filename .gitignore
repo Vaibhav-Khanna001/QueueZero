@@ -1,6 +1,9 @@
 # Local-only files
 CLAUDE.md
+AGENTS.md
 phase-tests.mjs
+.claude/
+.agents/
 
 # Dependencies
 node_modules/
@@ -9,6 +12,7 @@ node_modules/
 dist/
 build/
 coverage/
+*.tsbuildinfo
 
 # Environment
 .env
