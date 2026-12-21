@@ -69,6 +69,16 @@ export class AuthService {
     return this.issueToken(toPublicUser(user));
   }
 
+  /** The caller's current profile; 401 if the account no longer exists. */
+  async me(userId: string): Promise<PublicUser> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: publicUserSelect,
+    });
+    if (!user) throw new UnauthorizedException('Invalid or expired token');
+    return user;
+  }
+
   private async issueToken(user: PublicUser): Promise<AuthResponse> {
     const payload: JwtPayload = {
       sub: user.id,

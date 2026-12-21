@@ -31,3 +31,10 @@ export function toPublicUser(user: PublicUser): PublicUser {
   const { id, name, email, role, specialization } = user;
   return { id, name, email, role, specialization };
 }
+
+/** The caller, as attached to the request by JwtAuthGuard. */
+export interface AuthUser {
+  id: string;
+  role: Role;
+  name: string;
+}
