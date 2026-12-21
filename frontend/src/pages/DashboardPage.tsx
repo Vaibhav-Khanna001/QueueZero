@@ -7,10 +7,12 @@ import { CancelAppointmentDialog } from '../components/CancelAppointmentDialog'
 import { Button, Card, EmptyState, ErrorBanner, Field, PageHeader, Spinner } from '../components/ui'
 import { addDays, formatLongDate, formatTime, localToIso, toDateKey } from '../lib/dates'
 import { messageOf } from '../lib/errors'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 const SLOT_LENGTHS = [15, 20, 30, 45, 60]
 
 export function DashboardPage() {
+  useDocumentTitle('Dashboard')
   const { user } = useAuth()
   const doctorId = user?.id ?? ''
   const [day, setDay] = useState(() => toDateKey(new Date()))
@@ -186,7 +188,7 @@ function Schedule({ doctorId, day, onDayChange }: ScheduleProps) {
               const past = new Date(slot.startsAt).getTime() <= fetchedAt
               return (
                 <li key={slot.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 ${past ? 'opacity-60' : ''}`}>
-                  <span className="w-28 shrink-0 font-mono text-sm text-slate-700">
+                  <span className="w-44 shrink-0 whitespace-nowrap text-sm font-medium tabular-nums text-slate-700">
                     {formatTime(slot.startsAt)}–{formatTime(slot.endsAt)}
                   </span>
                   {appointment ? (

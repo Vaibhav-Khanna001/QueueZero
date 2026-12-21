@@ -8,8 +8,10 @@ import { DoctorAvatar } from '../components/DoctorAvatar'
 import { Button, EmptyState, ErrorBanner, PageHeader, PageSpinner, StatusBadge } from '../components/ui'
 import { formatLongDate, formatTime } from '../lib/dates'
 import { messageOf } from '../lib/errors'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 export function AppointmentsPage() {
+  useDocumentTitle('My appointments')
   const [cancelling, setCancelling] = useState<Appointment | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const { data, isPending, error, dataUpdatedAt } = useQuery({

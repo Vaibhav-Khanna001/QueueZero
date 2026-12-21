@@ -6,7 +6,7 @@ import { appointmentsApi, doctorsApi, queryKeys } from '../api/endpoints'
 import type { Slot } from '../api/types'
 import { DoctorAvatar } from '../components/DoctorAvatar'
 import { Modal } from '../components/Modal'
-import { Button, ErrorBanner, PageSpinner } from '../components/ui'
+import { Button, EmptyState, ErrorBanner, PageSpinner } from '../components/ui'
 import {
   addDays,
   formatLongDate,
@@ -16,6 +16,7 @@ import {
   toDateKey,
 } from '../lib/dates'
 import { messageOf } from '../lib/errors'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 const DAYS = 7
 const SLOT_TAKEN = 'Someone just booked this slot, pick another time.'
@@ -32,6 +33,7 @@ export function DoctorPage() {
 
   const doctors = useQuery({ queryKey: queryKeys.doctors, queryFn: doctorsApi.list })
   const doctor = doctors.data?.find((d) => d.id === id)
+  useDocumentTitle(doctor?.name ?? 'Doctor')
 
   const slots = useQuery({
     queryKey: queryKeys.slots(id),
@@ -177,9 +179,8 @@ export function DoctorPage() {
           {formatLongDate(new Date(`${activeKey}T00:00`))}
         </h2>
         {daySlots.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center text-slate-600">
-            No slots on this day.{' '}
-            {firstOpenDay && firstOpenDay !== activeKey && (
+          <EmptyState title="No slots on this day">
+            {firstOpenDay && firstOpenDay !== activeKey ? (
               <button
                 type="button"
                 onClick={() => setSelectedKey(firstOpenDay)}
@@ -187,8 +188,10 @@ export function DoctorPage() {
               >
                 Jump to the next open day
               </button>
+            ) : (
+              !firstOpenDay && 'This doctor has no open slots in the next 7 days.'
             )}
-          </p>
+          </EmptyState>
         ) : (
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
             {daySlots.map((slot) => {

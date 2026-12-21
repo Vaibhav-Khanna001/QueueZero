@@ -3,10 +3,12 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { doctorsApi, queryKeys } from '../api/endpoints'
 import { DoctorAvatar } from '../components/DoctorAvatar'
-import { ErrorBanner, PageHeader, PageSpinner } from '../components/ui'
+import { EmptyState, ErrorBanner, PageHeader } from '../components/ui'
 import { messageOf } from '../lib/errors'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 export function DoctorsPage() {
+  useDocumentTitle('Find a doctor')
   const [search, setSearch] = useState('')
   const { data: doctors, isPending, error } = useQuery({
     queryKey: queryKeys.doctors,
@@ -40,13 +42,23 @@ export function DoctorsPage() {
       </div>
 
       {isPending ? (
-        <PageSpinner />
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading doctors">
+          {Array.from({ length: 6 }, (_, i) => (
+            <li key={i} className="flex animate-pulse items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5">
+              <span className="size-11 rounded-full bg-slate-200" />
+              <span className="flex-1 space-y-2">
+                <span className="block h-4 w-2/3 rounded bg-slate-200" />
+                <span className="block h-3 w-1/2 rounded bg-slate-100" />
+              </span>
+            </li>
+          ))}
+        </ul>
       ) : error ? (
         <ErrorBanner>{messageOf(error)}</ErrorBanner>
       ) : filtered.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-slate-600">
-          {doctors?.length ? `No doctors match “${search.trim()}”.` : 'No doctors have registered yet.'}
-        </p>
+        <EmptyState title={doctors?.length ? `No doctors match “${search.trim()}”` : 'No doctors yet'}>
+          {doctors?.length ? 'Try a different name or specialization.' : 'Doctors appear here once they register.'}
+        </EmptyState>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((doctor) => (

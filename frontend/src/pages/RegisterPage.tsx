@@ -4,6 +4,7 @@ import type { Role } from '../api/types'
 import { homePath, useAuth } from '../auth/auth-context'
 import { Button, Card, ErrorBanner, Field } from '../components/ui'
 import { messageOf } from '../lib/errors'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 const roles: { value: Role; label: string; description: string }[] = [
   { value: 'PATIENT', label: 'Patient', description: 'Book appointments' },
@@ -11,6 +12,7 @@ const roles: { value: Role; label: string; description: string }[] = [
 ]
 
 export function RegisterPage() {
+  useDocumentTitle('Create an account')
   const { register } = useAuth()
   const navigate = useNavigate()
   const [role, setRole] = useState<Role>('PATIENT')

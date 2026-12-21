@@ -3,8 +3,10 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { homePath, useAuth } from '../auth/auth-context'
 import { Button, Card, ErrorBanner, Field } from '../components/ui'
 import { messageOf } from '../lib/errors'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 export function LoginPage() {
+  useDocumentTitle('Log in')
   const { login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
