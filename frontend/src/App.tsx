@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router-dom'
 import { GuestRoute, HomeRedirect, ProtectedRoute } from './auth/ProtectedRoute'
 import { Layout } from './components/Layout'
+import { AppointmentsPage } from './pages/AppointmentsPage'
 import { DoctorPage } from './pages/DoctorPage'
 import { DoctorsPage } from './pages/DoctorsPage'
 import { LoginPage } from './pages/LoginPage'
@@ -19,6 +20,7 @@ export default function App() {
         <Route element={<ProtectedRoute role="PATIENT" />}>
           <Route path="/doctors" element={<DoctorsPage />} />
           <Route path="/doctors/:id" element={<DoctorPage />} />
+          <Route path="/appointments" element={<AppointmentsPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>

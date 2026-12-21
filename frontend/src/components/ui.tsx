@@ -95,3 +95,27 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
     <div className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm ${className}`}>{children}</div>
   )
 }
+
+const badgeStyles = {
+  CONFIRMED: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20',
+  CANCELLED: 'bg-slate-100 text-slate-600 ring-slate-500/20',
+  PAST: 'bg-sky-50 text-sky-800 ring-sky-600/20',
+}
+
+export function StatusBadge({ status }: { status: keyof typeof badgeStyles }) {
+  const label = { CONFIRMED: 'Confirmed', CANCELLED: 'Cancelled', PAST: 'Completed' }[status]
+  return (
+    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${badgeStyles[status]}`}>
+      {label}
+    </span>
+  )
+}
+
+export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+      <p className="font-medium text-slate-800">{title}</p>
+      {children && <div className="mt-2 text-sm text-slate-600">{children}</div>}
+    </div>
+  )
+}
