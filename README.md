@@ -1,0 +1,271 @@
+# QueueZero
+
+**Clinic appointment booking with no waiting-room queues and no double-bookings, even when two patients click the same slot at the same moment.**
+
+React · NestJS · PostgreSQL · Prisma · TypeScript
+
+---
+
+## The problem
+
+Most small clinics still take appointments by phone, WhatsApp or a paper register. The receptionist becomes the bottleneck, patients wait in long queues because nobody knows who is coming when, and the same 10:30 slot gets promised to two people.
+
+Moving bookings online fixes the queue but creates a subtler bug. If two patients open the same doctor's page and click the last free slot a few milliseconds apart, a naive "check that the slot is free, then save the booking" flow lets **both** requests see the slot as free, and both patients get a confirmation.
+
+QueueZero is a small, complete booking system built around getting that one thing right.
+
+## What it does
+
+**For doctors**
+- Publish availability as a time window (for example 09:00–13:00) that is split into fixed-length slots of 10 to 120 minutes
+- See each day's schedule with the booked patient and their reason for the visit
+- Cancel an appointment, which frees the slot for someone else
+
+**For patients**
+- Browse doctors by specialization and see open slots for any day
+- Book a slot in two clicks, with an optional reason for the visit
+- See upcoming and past appointments, and cancel the ones they can't make
+
+**Under the hood**
+- Double-booking is prevented by the database itself, not only by application code (see below)
+- JWT authentication with role-based access control for `DOCTOR` and `PATIENT`
+- Strict request validation: unknown fields are rejected, so a client can't slip fields such as `status` into a request
+- Interactive API documentation with Swagger at `/api/docs`
+- One-command database with Docker Compose, and a seed script with demo data
+
+## Screenshots
+
+| Patient: pick a slot | Doctor: the day's schedule |
+|---|---|
+| ![Patient booking a slot](docs/screenshots/patient-booking.png) | ![Doctor dashboard](docs/screenshots/doctor-dashboard.png) |
+
+## How double-booking is prevented
+
+Booking runs inside one database transaction with two layers of protection.
+
+**1. An atomic compare-and-set on the slot.** Instead of reading the slot and then writing to it, the service issues a single conditional update:
+
+```sql
+UPDATE slots
+SET    status = 'BOOKED'
+WHERE  id = $1
+  AND  status = 'AVAILABLE'
+  AND  starts_at > now();
+```
+
+PostgreSQL locks the row for the update. When two requests race, the second waits for the first to commit, then re-checks the `WHERE` clause against the updated row, finds `status = 'BOOKED'`, and updates 0 rows. The API turns "0 rows updated" into `409 Conflict`. Exactly one request wins, with no explicit locks and no retry loops.
+
+**2. A partial unique index as a safety net.**
+
+```sql
+CREATE UNIQUE INDEX appointments_one_confirmed_per_slot
+  ON appointments (slot_id)
+  WHERE status = 'CONFIRMED';
+```
+
+Even if a future code change skipped the first check, the database would still refuse a second confirmed appointment for the same slot. Because the index only covers `CONFIRMED` rows, a cancelled appointment doesn't stop the slot from being booked again.
+
+```mermaid
+sequenceDiagram
+    participant A as Patient A
+    participant B as Patient B
+    participant API as NestJS API
+    participant DB as PostgreSQL
+    A->>API: POST /appointments (slot 10:30)
+    B->>API: POST /appointments (slot 10:30)
+    API->>DB: UPDATE slot WHERE status = AVAILABLE (for A)
+    API->>DB: UPDATE slot WHERE status = AVAILABLE (for B)
+    Note over DB: B waits for A's row lock
+    DB-->>API: A: 1 row updated, insert appointment, commit
+    DB-->>API: B: row re-checked, 0 rows updated
+    API-->>A: 201 Created
+    API-->>B: 409 Conflict - slot is no longer available
+```
+
+On the losing side, the patient sees "Someone just booked this slot, pick another time" and the slot grid refreshes.
+
+**Verified by a test.** `backend/test/booking.e2e-spec.ts` registers 25 patients, sends 25 booking requests for the same slot at once, and asserts that exactly one returns `201 Created` and the other 24 return `409 Conflict`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["React + Vite<br/>TanStack Query"] -- "REST + JWT" --> API["NestJS API"]
+    API --> AUTH["Auth module<br/>JWT, bcrypt, role guards"]
+    API --> SLOTS["Doctors and Slots modules<br/>availability"]
+    API --> APPT["Appointments module<br/>booking transaction"]
+    AUTH --> ORM["Prisma ORM"]
+    SLOTS --> ORM
+    APPT --> ORM
+    ORM --> PG[("PostgreSQL 16")]
+```
+
+Each request passes through the same pipeline: validation pipe → JWT auth guard → roles guard → controller → service → Prisma.
+
+## Data model
+
+```mermaid
+erDiagram
+    USERS ||--o{ SLOTS : "publishes (doctor)"
+    USERS ||--o{ APPOINTMENTS : "books (patient)"
+    SLOTS ||--o{ APPOINTMENTS : "booking history"
+    USERS {
+        uuid id PK
+        string name
+        string email UK
+        string password_hash
+        enum role "DOCTOR or PATIENT"
+        string specialization "doctors only"
+    }
+    SLOTS {
+        uuid id PK
+        uuid doctor_id FK
+        timestamptz starts_at
+        timestamptz ends_at
+        enum status "AVAILABLE or BOOKED"
+    }
+    APPOINTMENTS {
+        uuid id PK
+        uuid slot_id FK
+        uuid patient_id FK
+        enum status "CONFIRMED or CANCELLED"
+        string reason
+        timestamptz cancelled_at
+    }
+```
+
+Constraints: `UNIQUE (doctor_id, starts_at)` on slots, and the partial unique index above on appointments.
+
+## API
+
+Base URL: `http://localhost:3000/api`. Interactive docs: `http://localhost:3000/api/docs`.
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/health` | Public | Service and database status |
+| POST | `/auth/register` | Public | Create a doctor or patient account; returns a JWT |
+| POST | `/auth/login` | Public | Exchange email and password for a JWT |
+| GET | `/auth/me` | Signed in | The current user |
+| GET | `/doctors` | Public | Doctors with their specialization |
+| GET | `/doctors/:id/slots?from=&to=` | Public | A doctor's slots in a time range (default: the next 7 days) |
+| POST | `/slots` | Doctor | Publish an availability window, split into slots |
+| POST | `/appointments` | Patient | Book a slot (`409` if it was just taken) |
+| GET | `/appointments/me` | Signed in | Patients: their bookings. Doctors: bookings on their slots |
+| PATCH | `/appointments/:id/cancel` | Owner | Cancel, and free the slot for re-booking |
+
+"Owner" means the patient who booked or the doctor whose slot it is.
+
+Status codes are consistent across the API: `400` invalid input, `401` missing or invalid token, `403` wrong role, `404` not found (or not yours), `409` conflict (slot taken, overlapping availability, already cancelled, email in use).
+
+```bash
+curl -X POST http://localhost:3000/api/appointments \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"slotId": "<slot-uuid>", "reason": "Follow-up on blood test results"}'
+```
+
+## Getting started
+
+**Prerequisites:** Node.js 20 or later, and Docker.
+
+```bash
+git clone https://github.com/Vaibhav-Khanna001/QueueZero.git
+cd QueueZero
+
+# 1. Start PostgreSQL
+docker compose up -d
+
+# 2. Backend: http://localhost:3000/api (docs at /api/docs)
+cd backend
+cp .env.example .env
+npm install
+npx prisma migrate dev
+npm run seed
+npm run start:dev
+
+# 3. Frontend, in a second terminal: http://localhost:5173
+cd frontend
+cp .env.example .env
+npm install
+npm run dev
+```
+
+### Demo accounts
+
+Created by `npm run seed`, along with three doctors and a few days of open slots.
+
+| Role | Email | Password |
+|---|---|---|
+| Doctor | `doctor@queuezero.dev` | `Demo@1234` |
+| Patient | `patient@queuezero.dev` | `Demo@1234` |
+
+### Environment variables
+
+| File | Variable | Example | Purpose |
+|---|---|---|---|
+| `backend/.env` | `DATABASE_URL` | `postgresql://queuezero:queuezero@localhost:5432/queuezero` | PostgreSQL connection |
+| `backend/.env` | `JWT_SECRET` | `a-long-random-string` | Signs access tokens |
+| `backend/.env` | `JWT_EXPIRES_IN` | `1d` | Token lifetime |
+| `backend/.env` | `CORS_ORIGIN` | `http://localhost:5173` | Frontend origin allowed to call the API |
+| `backend/.env` | `PORT` | `3000` | API port |
+| `frontend/.env` | `VITE_API_URL` | `http://localhost:3000/api` | API base URL |
+| `.env` (repo root, optional) | `POSTGRES_PORT` | `5432` | Host port for the database container, if 5432 is taken. Update `DATABASE_URL` to match |
+
+## Running tests
+
+```bash
+cd backend
+npm run test:e2e   # needs the database running; includes the concurrent-booking test
+```
+
+## Project structure
+
+```
+QueueZero/
+├── docker-compose.yml          # PostgreSQL 16
+├── backend/                    # NestJS API
+│   ├── prisma/
+│   │   ├── schema.prisma
+│   │   ├── migrations/         # includes the partial unique index
+│   │   └── seed.ts
+│   ├── src/
+│   │   ├── auth/               # register, login, JWT guard, roles guard
+│   │   ├── doctors/            # doctor directory and public slot listing
+│   │   ├── slots/              # publishing availability
+│   │   ├── appointments/       # booking and cancellation transactions
+│   │   ├── health/
+│   │   ├── prisma/             # PrismaService
+│   │   └── main.ts             # prefix, validation, CORS, Swagger
+│   └── test/
+│       └── booking.e2e-spec.ts
+└── frontend/                   # React + Vite
+    └── src/
+        ├── api/                # typed API client
+        ├── auth/               # auth context and protected routes
+        ├── pages/              # login, register, doctors, slots, appointments, dashboard
+        └── components/
+```
+
+## Design decisions
+
+- **A conditional update instead of check-then-insert.** Reading a slot and then writing to it leaves a gap that concurrent requests slip through. A single conditional `UPDATE` closes the gap with a row lock that lasts only as long as the transaction.
+- **A conditional update instead of `SERIALIZABLE` isolation.** Serializable isolation would also be correct, but the losing transaction fails with a serialization error that has to be retried. The conditional update gives a clear yes or no on the first attempt.
+- **Constraints in the database as well as the code.** The partial unique index and `UNIQUE (doctor_id, starts_at)` keep the data correct even if a bug reaches the application layer.
+- **Times stored as `timestamptz` in UTC.** The browser converts to and from local time, so the API never has to guess a time zone.
+- **UUID primary keys.** IDs in URLs can't be guessed by counting (`/appointments/1`, `/appointments/2`, ...).
+- **`404` for other people's appointments.** Cancelling an appointment you don't own returns 404, not 403, so the API doesn't confirm that the ID exists.
+- **One `401` message for a wrong password and an unknown email.** Login responses don't reveal which emails have accounts.
+- **JWT in `localStorage`.** Simple for a single-page app. The production-grade alternative is a short-lived access token plus a refresh token in an `httpOnly` cookie (see the roadmap).
+
+## Roadmap
+
+- Temporary slot holds (for example 5 minutes, in Redis) while a patient fills in their details
+- Email or SMS reminders the day before, to reduce no-shows
+- A PostgreSQL exclusion constraint (`btree_gist`) so overlapping slots are impossible at the database level
+- Refresh tokens in `httpOnly` cookies, and rate limiting on login
+- Recurring weekly availability
+- Docker images for deployment, and CI that runs the e2e suite on every push
+
+## License
+
+MIT
