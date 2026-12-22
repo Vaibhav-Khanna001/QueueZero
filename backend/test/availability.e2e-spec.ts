@@ -152,4 +152,63 @@ describe('Managing availability (e2e)', () => {
         .expect(400);
     });
   });
+
+  describe('overlap guarantee', () => {
+    it('lets exactly one of many concurrent overlapping publishes through', async () => {
+      // Ten windows that all overlap but start 5 minutes apart, so the unique start-time
+      // index can't catch them: only the exclusion constraint can.
+      const base = hoursFromNow(20 * DAY_H);
+      const results = await Promise.all(
+        Array.from({ length: 10 }, (_, i) => {
+          const start = new Date(base.getTime() + i * 5 * 60_000);
+          return t
+            .http()
+            .post('/api/slots')
+            .set(bearer(doctor))
+            .send({
+              startsAt: start.toISOString(),
+              endsAt: new Date(start.getTime() + 3_600_000).toISOString(),
+              slotMinutes: 30,
+            });
+        }),
+      );
+      const codes = results.map((r) => r.status).sort((a, b) => a - b);
+      expect(codes).toEqual([201, ...Array<number>(9).fill(409)]);
+
+      const overlapping = await t.prisma.$queryRaw<{ n: bigint }[]>`
+        SELECT count(*) AS n FROM slots a JOIN slots b
+          ON a.doctor_id = b.doctor_id AND a.id < b.id
+         AND tstzrange(a.starts_at, a.ends_at) && tstzrange(b.starts_at, b.ends_at)
+        WHERE a.doctor_id = ${doctor.userId}::uuid`;
+      expect(Number(overlapping[0].n)).toBe(0);
+    });
+
+    it('rejects an overlapping row even when written around the API', async () => {
+      const start = hoursFromNow(21 * DAY_H);
+      await t.prisma.slot.create({
+        data: {
+          doctorId: doctor.userId,
+          startsAt: start,
+          endsAt: new Date(start.getTime() + 1_800_000),
+        },
+      });
+      await expect(
+        t.prisma.slot.create({
+          data: {
+            doctorId: doctor.userId,
+            startsAt: new Date(start.getTime() + 600_000),
+            endsAt: new Date(start.getTime() + 2_400_000),
+          },
+        }),
+      ).rejects.toThrow(/slots_no_overlap/);
+      // Back-to-back slots touch but don't overlap, so they are allowed.
+      await t.prisma.slot.create({
+        data: {
+          doctorId: doctor.userId,
+          startsAt: new Date(start.getTime() + 1_800_000),
+          endsAt: new Date(start.getTime() + 3_600_000),
+        },
+      });
+    });
+  });
 });

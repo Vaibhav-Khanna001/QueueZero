@@ -28,7 +28,7 @@ export class SlotsService {
     dto: CreateSlotsDto,
   ): Promise<{ created: number }> {
     const slots = this.buildSlots(doctorId, dto, dto.slotMinutes);
-    return this.withOverlapSafety(doctorId, async (tx) => {
+    return this.withOverlapSafety(async (tx) => {
       if (await this.overlapsStored(tx, doctorId, slots)) {
         throw new ConflictException(OVERLAP_MESSAGE);
       }
@@ -48,7 +48,7 @@ export class SlotsService {
     const windows = dto.windows.map((w) =>
       this.buildSlots(doctorId, w, dto.slotMinutes),
     );
-    return this.withOverlapSafety(doctorId, async (tx) => {
+    return this.withOverlapSafety(async (tx) => {
       const accepted: SlotRow[][] = [];
       for (const slots of windows) {
         const clashesWithBatch = accepted.some((other) =>
@@ -131,28 +131,36 @@ export class SlotsService {
     return overlapping > 0;
   }
 
-  /** Runs a publish with the per-doctor lock, mapping a duplicate start time to 409. */
+  /**
+   * Runs a publish in one transaction. The overlap pre-check gives a friendly 409; if a
+   * concurrent publish slips past it, the database's constraints reject the insert and
+   * that becomes the same 409.
+   */
   private async withOverlapSafety<T>(
-    doctorId: string,
     work: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        // Serialize publishes per doctor so two concurrent requests can't both pass the overlap check.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${doctorId}))`;
-        return work(tx);
-      });
+      return await this.prisma.$transaction(work);
     } catch (e) {
-      // Safety net: the (doctor_id, starts_at) unique index rejected a duplicate.
-      if (
-        e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === 'P2002'
-      ) {
-        throw new ConflictException(OVERLAP_MESSAGE);
-      }
+      if (isOverlapViolation(e)) throw new ConflictException(OVERLAP_MESSAGE);
       throw e;
     }
   }
+}
+
+/**
+ * The exclusion constraint slots_no_overlap (SQLSTATE 23P01), which Prisma doesn't model and
+ * reports only as an unknown error, or the UNIQUE (doctor_id, starts_at) index (P2002).
+ */
+function isOverlapViolation(e: unknown): boolean {
+  if (e instanceof Prisma.PrismaClientKnownRequestError) {
+    return e.code === 'P2002';
+  }
+  return (
+    e instanceof Prisma.PrismaClientUnknownRequestError &&
+    e.message.includes('23P01') &&
+    e.message.includes('slots_no_overlap')
+  );
 }
 
 const rangesOverlap = (a: SlotRow[], b: SlotRow[]): boolean =>
