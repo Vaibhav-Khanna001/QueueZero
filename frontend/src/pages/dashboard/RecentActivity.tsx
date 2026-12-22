@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NotificationList } from '../../components/NotificationBell'
-import { useNotifications } from '../../lib/notifications'
+import { useNotifications } from '../../lib/useNotifications'
 import { Card } from '../../components/ui'
 
 const SHOWN = 6

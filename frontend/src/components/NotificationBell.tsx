@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { notificationsApi, queryKeys } from '../api/endpoints'
 import type { Notification } from '../api/types'
-import { notificationText, timeAgo, useNotifications } from '../lib/notifications'
+import { notificationText, timeAgo } from '../lib/notifications'
+import { useNotifications } from '../lib/useNotifications'
 
 export function NotificationList({
   items,
