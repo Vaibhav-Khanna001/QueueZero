@@ -63,6 +63,9 @@ model Appointment {
   cancelledAt DateTime?         @map("cancelled_at") @db.Timestamptz(3)
   outcomeAt   DateTime?         @map("outcome_at") @db.Timestamptz(3)
   notes       String?
+  rating      Int?
+  review      String?
+  reviewedAt  DateTime?         @map("reviewed_at") @db.Timestamptz(3)
   slot        Slot              @relation(fields: [slotId], references: [id], onDelete: Cascade)
   patient     User              @relation(fields: [patientId], references: [id], onDelete: Cascade)
 
