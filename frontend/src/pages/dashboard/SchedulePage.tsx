@@ -3,7 +3,7 @@ import { useAuth } from '../../auth/auth-context'
 import { toDateKey } from '../../lib/dates'
 import { startOfWeek } from '../../lib/schedule'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
-import { AvailabilityDialog } from './AvailabilityCard'
+import { AvailabilityDialog } from './AvailabilityDialog'
 import { Schedule, type ScheduleView } from './Schedule'
 import { StatCards } from './StatCards'
 
