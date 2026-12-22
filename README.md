@@ -6,6 +6,8 @@
 
 React · NestJS · PostgreSQL · Prisma · TypeScript
 
+**Live demo:** [queuezero-web.onrender.com](https://queuezero-web.onrender.com): one click on **Try as a doctor** or **Try as a patient**, no sign-up. Or [watch 25 patients race for one slot](https://queuezero-web.onrender.com/race). The free API sleeps when idle, so the first request can take up to a minute.
+
 ---
 
 ## The problem
@@ -37,6 +39,10 @@ QueueZero is a small, complete booking system built around getting that one thin
 - See upcoming and past appointments, and cancel the ones they can't make
 - Get notified when the doctor cancels or records the outcome of a visit
 
+**For visitors**
+- A landing page with one-click demo logins as a doctor or a patient
+- A live race at `/race`: your browser sends 25 real booking requests for one slot at once, and you watch exactly one succeed
+
 **Under the hood**
 - Double-booking is prevented by the database itself, not only by application code (see below), and so are overlapping slots, by a PostgreSQL exclusion constraint
 - Every notification is written in the same transaction as the change it describes, so it can't exist without the change or go missing after it
@@ -49,9 +55,17 @@ QueueZero is a small, complete booking system built around getting that one thin
 
 ## Screenshots
 
-| Patient: pick a slot | Doctor: the day's schedule |
+| Doctor: the week at a glance | Doctor: insights |
 |---|---|
-| ![Patient booking a slot](docs/screenshots/patient-booking.png) | ![Doctor dashboard](docs/screenshots/doctor-dashboard.png) |
+| ![Doctor dashboard with stat cards and a week calendar](docs/screenshots/doctor-dashboard.png) | ![Insights: visits per day by outcome and busiest hours](docs/screenshots/doctor-insights.png) |
+
+| Patient: find a doctor | Patient: book a slot |
+|---|---|
+| ![Doctor directory with ratings and next available time](docs/screenshots/patient-directory.png) | ![Booking dialog on a doctor's page with reviews](docs/screenshots/patient-booking.png) |
+
+| Live race: 25 bookings, 1 slot | Landing page |
+|---|---|
+| ![Race page: one booking succeeds and 24 get 409](docs/screenshots/race.png) | ![Landing page with one-click demo logins](docs/screenshots/landing.png) |
 
 ## How double-booking is prevented
 
@@ -105,13 +119,19 @@ On the losing side, the patient sees "Someone just booked this slot, pick anothe
 ```mermaid
 flowchart LR
     UI["React + Vite<br/>TanStack Query"] -- "REST + JWT" --> API["NestJS API"]
-    API --> AUTH["Auth module<br/>JWT, bcrypt, role guards"]
-    API --> SLOTS["Doctors and Slots modules<br/>availability"]
-    API --> APPT["Appointments module<br/>booking transaction"]
+    API --> AUTH["Auth<br/>JWT, bcrypt, role guards,<br/>login rate limit"]
+    API --> SLOTS["Doctors and Slots<br/>directory, availability"]
+    API --> APPT["Appointments<br/>book, reschedule, cancel,<br/>outcomes, reviews"]
+    API --> INS["Insights<br/>SQL aggregates"]
+    API --> DEMO["Demo<br/>race set-up"]
+    APPT -- "same transaction" --> NOTIF["Notifications"]
     AUTH --> ORM["Prisma ORM"]
     SLOTS --> ORM
     APPT --> ORM
-    ORM --> PG[("PostgreSQL 16")]
+    NOTIF --> ORM
+    INS --> ORM
+    DEMO --> ORM
+    ORM --> PG[("PostgreSQL 16<br/>partial unique index,<br/>exclusion constraint")]
 ```
 
 Each request passes through the same pipeline: JWT auth guard → roles guard → validation pipe → controller → service → Prisma. Guards run before validation, so a patient calling a doctor-only endpoint gets `403` even with an invalid body.
@@ -192,6 +212,7 @@ Base URL: `http://localhost:3000/api`. Interactive docs: `http://localhost:3000/
 | GET | `/patients/:id/appointments` | Doctor | A patient's visits with you, newest first (`404` if they never booked you) |
 | GET | `/notifications` | Signed in | Unread count and the 20 latest notifications |
 | POST | `/notifications/read` | Signed in | Mark all as read (`204`) |
+| POST | `/demo/race` | Public | A throwaway doctor with one open slot and 25 patient tokens for the race page (3 a minute per IP) |
 | GET | `/insights?from=&to=&tz=` | Doctor | Totals, visits per local day and a weekday × hour heatmap, grouped in SQL in your time zone |
 
 "Owner" means the patient who booked or the doctor whose slot it is.
@@ -233,7 +254,7 @@ npm run dev
 
 ### Demo accounts
 
-Created by `npm run seed`, along with fifteen doctors and a few days of open slots.
+Created by `npm run seed`, along with fifteen doctors, seven more patients, 60 days of visit history (completed visits with notes, no-shows, cancellations and reviews) and two weeks of slots ahead, about half of them booked.
 
 | Role | Email | Password |
 |---|---|---|
@@ -283,7 +304,7 @@ cd backend
 DATABASE_URL="<the Neon connection string>" npm run seed
 ```
 
-The seed creates slots for the next 5 days; run it again to add more (it never duplicates anything). Only do this on a demo database, since the demo accounts' password is public.
+The seed creates history for the last 60 days and slots for the next 14; run it again later to add the days that have come into range (it never duplicates anything). Only do this on a demo database, since the demo accounts' password is public.
 
 **What to expect on the free plans:** the API sleeps after 15 minutes without traffic, so the first request after a pause takes about a minute while it wakes (the app shows a "server is waking up" notice and retries on its own); later requests are fast. Neon's compute also sleeps after 5 minutes and wakes in about a second. Render's free web service can run all month on its 750 free instance hours.
 
@@ -297,7 +318,7 @@ cd ../frontend
 npm test           # unit tests for the date, scheduling and notification helpers
 ```
 
-The e2e tests boot the real app (same validation, guards and CORS as `npm run start:dev`) against the database in `DATABASE_URL`. Each test file creates its own users on a unique email domain and deletes them when it finishes, so the files run in parallel without interfering. They cover concurrent booking (25 patients, one slot), visit outcomes and notes privacy, availability (batch publish, delete), insights (time-zone bucketing, empty days, validation), rescheduling (including two patients racing for the same new slot), reviews, notifications (who gets told, and nothing on a refused change), the login rate limit, and ten overlapping publishes sent at once, of which exactly one succeeds.
+The e2e tests boot the real app (same validation, guards and CORS as `npm run start:dev`) against the database in `DATABASE_URL`. Each test file creates its own users on a unique email domain and deletes them when it finishes, so the files run in parallel without interfering. They cover concurrent booking (25 patients, one slot), visit outcomes and notes privacy, availability (batch publish, delete), insights (time-zone bucketing, empty days, validation), rescheduling (including two patients racing for the same new slot), reviews, notifications (who gets told, and nothing on a refused change), the login rate limit, ten overlapping publishes sent at once (exactly one succeeds), and the race demo (one winner among 25, clean-up of old throwaway users, 3 races a minute).
 
 The frontend's unit tests run in the `Europe/London` time zone, so the daylight-saving cases (a weekly template across the March clock change) are checked on any machine. GitHub Actions runs both suites on every push, with migrations applied to an empty PostgreSQL 16 database first.
 
@@ -322,6 +343,7 @@ QueueZero/
 │   │   ├── appointments/       # booking, rescheduling, cancellation, outcomes, notes, reviews, history
 │   │   ├── insights/           # per-day trends and busiest hours, aggregated in SQL
 │   │   ├── notifications/      # feed and read state; written inside each booking transaction
+│   │   ├── demo/               # race set-up with throwaway users
 │   │   ├── health/
 │   │   ├── common/             # shared validators and transforms
 │   │   ├── prisma/             # PrismaService
@@ -336,13 +358,14 @@ QueueZero/
 │       ├── doctors.e2e-spec.ts # ratings, next available time, public reviews
 │       ├── notifications.e2e-spec.ts
 │       ├── login-throttle.e2e-spec.ts
+│       ├── demo-race.e2e-spec.ts # the race set-up, clean-up and rate limit
 │       ├── health.e2e-spec.ts
 │       └── helpers.ts          # boots the app, registers users, cleans up
 └── frontend/                   # React + Vite
     └── src/
         ├── api/                # typed API client
         ├── auth/               # auth context and protected routes
-        ├── pages/              # login, register, doctors, slots, appointments
+        ├── pages/              # landing, race, login, register, doctors, slots, appointments
         │   └── dashboard/      # doctor's schedule, insights and patient history
         ├── components/
         └── lib/                # date, scheduling and notification helpers, with unit tests
@@ -364,6 +387,7 @@ QueueZero/
 - **UUID primary keys.** IDs in URLs can't be guessed by counting (`/appointments/1`, `/appointments/2`, ...).
 - **`404` for other people's appointments.** Cancelling an appointment you don't own returns 404, not 403, so the API doesn't confirm that the ID exists.
 - **One `401` message for a wrong password and an unknown email.** Login responses don't reveal which emails have accounts.
+- **The race is real, not animated.** `/demo/race` only sets the stage: throwaway users (flagged `ephemeral`, hidden from the directory, deleted after 10 minutes) and signed tokens, without a bcrypt hash per user. The 25 bookings are ordinary `POST /appointments` requests from your browser to the live API.
 - **JWT in `localStorage`.** Simple for a single-page app. The production-grade alternative is a short-lived access token plus a refresh token in an `httpOnly` cookie (see the roadmap).
 
 ## Roadmap
