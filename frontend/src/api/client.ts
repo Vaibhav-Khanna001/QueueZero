@@ -31,10 +31,7 @@ interface RequestOptions {
   query?: Record<string, string | undefined>
 }
 
-export async function api<T>(
-  path: string,
-  { method = 'GET', body, query }: RequestOptions = {},
-): Promise<T> {
+export async function api<T>(path: string, { method = 'GET', body, query }: RequestOptions = {}): Promise<T> {
   const token = tokenStore.get()
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -46,16 +43,14 @@ export async function api<T>(
   }
   const url = `${API_URL}${path}${params.size ? `?${params}` : ''}`
 
-  let res: Response
-  try {
-    res = await fetch(url, {
+  const send = () =>
+    fetch(url, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-  } catch {
-    throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.')
-  }
+  // Reads and auth calls are safe to repeat; a booking or cancel is not, so it fails fast instead.
+  const res = await (method === 'GET' || path.startsWith('/auth/') ? sendWhileWaking(send) : sendOnce(send))
 
   const data: unknown = res.status === 204 ? null : await res.json().catch(() => null)
   if (!res.ok) {
@@ -63,6 +58,60 @@ export async function api<T>(
     throw new ApiError(res.status, errorMessage(data, res.statusText))
   }
   return data as T
+}
+
+const UNREACHABLE = 'Cannot reach the server. Check your connection and try again.'
+const WAKE_TIMEOUT_MS = 90_000
+const RETRY_DELAY_MS = 3_000
+// Render's proxy answers these (without CORS headers, so fetch usually just throws) while the API starts.
+const isWaking = (res: Response) => res.status === 502 || res.status === 503 || res.status === 504
+
+async function sendOnce(send: () => Promise<Response>): Promise<Response> {
+  try {
+    return await send()
+  } catch {
+    throw new ApiError(0, UNREACHABLE)
+  }
+}
+
+/** The free API host sleeps when idle and takes up to a minute to wake, so keep retrying until then. */
+async function sendWhileWaking(send: () => Promise<Response>): Promise<Response> {
+  const deadline = Date.now() + WAKE_TIMEOUT_MS
+  let retrying = false
+  try {
+    for (;;) {
+      const res = await send().catch(() => null)
+      if (res && !isWaking(res)) return res
+      if (Date.now() + RETRY_DELAY_MS > deadline) {
+        if (res) return res
+        throw new ApiError(0, UNREACHABLE)
+      }
+      if (!retrying) {
+        retrying = true
+        setWaitingRequests(waitingRequests + 1)
+      }
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS))
+    }
+  } finally {
+    if (retrying) setWaitingRequests(waitingRequests - 1)
+  }
+}
+
+let waitingRequests = 0
+const wakingListeners = new Set<() => void>()
+
+function setWaitingRequests(count: number): void {
+  waitingRequests = count
+  wakingListeners.forEach((listener) => listener())
+}
+
+/** For useSyncExternalStore: true while any request is waiting for the API to wake up. */
+export const serverWaking = {
+  get: (): boolean => waitingRequests > 0,
+  subscribe: (listener: () => void): (() => void) => {
+    wakingListeners.add(listener)
+    return () => wakingListeners.delete(listener)
+  },
 }
 
 /** Nest errors carry `message` as a string or, for validation errors, a list of strings. */

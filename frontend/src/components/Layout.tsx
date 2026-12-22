@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { serverWaking } from '../api/client'
 import { useAuth } from '../auth/auth-context'
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -9,6 +11,7 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
 export function Layout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const waking = useSyncExternalStore(serverWaking.subscribe, serverWaking.get)
 
   const handleLogout = () => {
     logout()
@@ -76,6 +79,15 @@ export function Layout() {
           </div>
         </div>
       </header>
+
+      {waking && (
+        <div
+          role="status"
+          className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm text-amber-900"
+        >
+          The server is waking up, this can take up to a minute. Your request will go through on its own.
+        </div>
+      )}
 
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
         <Outlet />

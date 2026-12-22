@@ -244,7 +244,7 @@ DATABASE_URL="<the Neon connection string>" npm run seed
 
 The seed creates slots for the next 5 days; run it again to add more (it never duplicates anything). Only do this on a demo database, since the demo accounts' password is public.
 
-**What to expect on the free plans:** the API sleeps after 15 minutes without traffic, so the first request after a pause takes about a minute while it wakes; later requests are fast. Neon's compute also sleeps after 5 minutes and wakes in about a second. Render's free web service can run all month on its 750 free instance hours.
+**What to expect on the free plans:** the API sleeps after 15 minutes without traffic, so the first request after a pause takes about a minute while it wakes (the app shows a "server is waking up" notice and retries on its own); later requests are fast. Neon's compute also sleeps after 5 minutes and wakes in about a second. Render's free web service can run all month on its 750 free instance hours.
 
 ## Running tests
 
