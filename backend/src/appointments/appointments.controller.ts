@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -20,7 +21,10 @@ import {
   type AppointmentView,
   type DoctorAppointmentView,
 } from './appointments.service.js';
+import { AppointmentRangeQuery } from './dto/appointment-range.query.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
+import { SetOutcomeDto } from './dto/set-outcome.dto.js';
+import { UpdateNotesDto } from './dto/update-notes.dto.js';
 
 @ApiTags('appointments')
 @ApiBearerAuth()
@@ -43,8 +47,9 @@ export class AppointmentsController {
   @Get('me')
   listMine(
     @CurrentUser() user: AuthUser,
+    @Query() query: AppointmentRangeQuery,
   ): Promise<AppointmentView[] | DoctorAppointmentView[]> {
-    return this.appointments.listMine(user);
+    return this.appointments.listMine(user, query);
   }
 
   /** Cancel and free the slot. Allowed for the booking patient and the slot's doctor. */
@@ -54,5 +59,27 @@ export class AppointmentsController {
     @CurrentUser() user: AuthUser,
   ): Promise<AppointmentView> {
     return this.appointments.cancel(id, user);
+  }
+
+  /** Mark a visit that has started as completed or no-show. Slot's doctor only. */
+  @Patch(':id/outcome')
+  @Roles(Role.DOCTOR)
+  setOutcome(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: SetOutcomeDto,
+  ): Promise<DoctorAppointmentView> {
+    return this.appointments.setOutcome(id, user.id, dto.status);
+  }
+
+  /** Set the doctor's private notes on a visit. An empty string clears them. */
+  @Patch(':id/notes')
+  @Roles(Role.DOCTOR)
+  setNotes(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: UpdateNotesDto,
+  ): Promise<DoctorAppointmentView> {
+    return this.appointments.setNotes(id, user.id, dto.notes);
   }
 }
