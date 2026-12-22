@@ -2,6 +2,8 @@
 
 **Clinic appointment booking with no waiting-room queues and no double-bookings, even when two patients click the same slot at the same moment.**
 
+[![CI](https://github.com/Vaibhav-Khanna001/QueueZero/actions/workflows/ci.yml/badge.svg)](https://github.com/Vaibhav-Khanna001/QueueZero/actions/workflows/ci.yml)
+
 React · NestJS · PostgreSQL · Prisma · TypeScript
 
 ---
