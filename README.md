@@ -26,8 +26,11 @@ QueueZero is a small, complete booking system built around getting that one thin
 - Remove an open slot, or cancel an appointment, which frees the slot for someone else
 
 **For patients**
-- Search doctors by name or specialization and see their open slots for the next 7 days; the slot grid refreshes every 30 seconds and when you come back to the tab
+- Browse doctors by name or specialization chip, with each doctor's average rating and next available time
+- See a doctor's open slots for the next 7 days and what other patients said about them; the slot grid refreshes every 30 seconds and when you come back to the tab
 - Book a slot in two clicks, with an optional reason for the visit
+- Reschedule to another time with the same doctor: the old slot is only released once the new one is secured
+- Rate a completed visit from 1 to 5 stars with an optional comment; other patients see only your first name
 - See upcoming and past appointments, and cancel the ones they can't make
 
 **Under the hood**
@@ -137,10 +140,13 @@ erDiagram
         string notes "private to the doctor"
         timestamptz cancelled_at
         timestamptz outcome_at
+        int rating "1 to 5, completed visits only"
+        string review
+        timestamptz reviewed_at
     }
 ```
 
-Constraints: `UNIQUE (doctor_id, starts_at)` on slots, and the partial unique index above on appointments.
+Constraints: `UNIQUE (doctor_id, starts_at)` on slots, the partial unique index above on appointments, and `CHECK (rating BETWEEN 1 AND 5)`.
 
 ## API
 
@@ -152,7 +158,8 @@ Base URL: `http://localhost:3000/api`. Interactive docs: `http://localhost:3000/
 | POST | `/auth/register` | Public | Create a doctor or patient account; returns a JWT |
 | POST | `/auth/login` | Public | Exchange email and password for a JWT |
 | GET | `/auth/me` | Signed in | The current user |
-| GET | `/doctors` | Public | Doctors with their specialization |
+| GET | `/doctors` | Public | Doctors with their specialization, average rating and next available time |
+| GET | `/doctors/:id/reviews` | Public | A doctor's 10 latest reviews, with the patient's first name only |
 | GET | `/doctors/:id/slots?from=&to=` | Public | A doctor's slots starting in `[from, to)` (default: the next 7 days) |
 | POST | `/slots` | Doctor | Publish an availability window, split into slots |
 | POST | `/slots/batch` | Doctor | Publish up to 31 windows at once (weekly hours); overlapping windows are skipped and counted |
@@ -160,6 +167,8 @@ Base URL: `http://localhost:3000/api`. Interactive docs: `http://localhost:3000/
 | POST | `/appointments` | Patient | Book a slot (`409` if it was just taken) |
 | GET | `/appointments/me?from=&to=` | Signed in | Patients: their bookings. Doctors: bookings on their slots, with private notes |
 | PATCH | `/appointments/:id/cancel` | Owner | Cancel, and free the slot for re-booking |
+| POST | `/appointments/:id/reschedule` | Patient | Move an upcoming appointment to another slot of the same doctor, in one transaction (`409` if the new slot was just taken; nothing changes) |
+| POST | `/appointments/:id/review` | Patient | Rate a completed visit 1–5 with an optional comment, once |
 | PATCH | `/appointments/:id/outcome` | Doctor | Mark a visit that has started `COMPLETED` or `NO_SHOW` |
 | PATCH | `/appointments/:id/notes` | Doctor | Private notes on a visit, never sent to the patient |
 | GET | `/patients/:id/appointments` | Doctor | A patient's visits with you, newest first (`404` if they never booked you) |
@@ -265,7 +274,7 @@ cd backend
 npm run test:e2e   # needs the database running; includes the concurrent-booking test
 ```
 
-The e2e tests boot the real app (same validation, guards and CORS as `npm run start:dev`) against the database in `DATABASE_URL`. Each test file creates its own users on a unique email domain and deletes them when it finishes, so the files run in parallel without interfering. They cover concurrent booking (25 patients, one slot), visit outcomes and notes privacy, availability (batch publish, delete), and insights (time-zone bucketing, empty days, validation).
+The e2e tests boot the real app (same validation, guards and CORS as `npm run start:dev`) against the database in `DATABASE_URL`. Each test file creates its own users on a unique email domain and deletes them when it finishes, so the files run in parallel without interfering. They cover concurrent booking (25 patients, one slot), visit outcomes and notes privacy, availability (batch publish, delete), insights (time-zone bucketing, empty days, validation), rescheduling (including two patients racing for the same new slot) and reviews.
 
 API docs are generated from the code with Swagger and served at `http://localhost:3000/api/docs` (raw OpenAPI JSON at `/api/docs-json`). Click **Authorize** and paste an `accessToken` from `/auth/login` to try the protected endpoints.
 
@@ -282,9 +291,9 @@ QueueZero/
 │   │   └── seed.ts
 │   ├── src/
 │   │   ├── auth/               # register, login, JWT guard, roles guard
-│   │   ├── doctors/            # doctor directory and public slot listing
+│   │   ├── doctors/            # doctor directory, ratings, reviews and public slot listing
 │   │   ├── slots/              # publishing availability (single, batch), removing open slots
-│   │   ├── appointments/       # booking, cancellation, visit outcomes, notes, patient history
+│   │   ├── appointments/       # booking, rescheduling, cancellation, outcomes, notes, reviews, history
 │   │   ├── insights/           # per-day trends and busiest hours, aggregated in SQL
 │   │   ├── health/
 │   │   ├── common/             # shared validators and transforms
@@ -296,6 +305,8 @@ QueueZero/
 │       ├── visits.e2e-spec.ts  # outcomes, private notes, patient history
 │       ├── availability.e2e-spec.ts
 │       ├── insights.e2e-spec.ts
+│       ├── reschedule-review.e2e-spec.ts # concurrent reschedules onto one slot, reviews
+│       ├── doctors.e2e-spec.ts # ratings, next available time, public reviews
 │       ├── health.e2e-spec.ts
 │       └── helpers.ts          # boots the app, registers users, cleans up
 └── frontend/                   # React + Vite
@@ -313,6 +324,7 @@ QueueZero/
 - **A conditional update instead of check-then-insert.** Reading a slot and then writing to it leaves a gap that concurrent requests slip through. A single conditional `UPDATE` closes the gap with a row lock that lasts only as long as the transaction.
 - **A conditional update instead of `SERIALIZABLE` isolation.** Serializable isolation would also be correct, but the losing transaction fails with a serialization error that has to be retried. The conditional update gives a clear yes or no on the first attempt.
 - **Publishing slots is serialized per doctor.** The overlap check and the insert run in one transaction under a per-doctor advisory lock, so two publish requests sent at once can't both pass the check and create overlapping slots.
+- **Rescheduling claims the new slot before releasing the old one.** It is one transaction that uses the same conditional update as booking; if the new slot was just taken, the transaction rolls back and the patient keeps their original time.
 - **Doctor notes never leave the server for a patient.** Patient-facing queries omit the `notes` column in the database query itself, so a future change to a response can't leak them.
 - **Weekly hours are expanded in the browser.** "Mon–Fri 09:00–13:00" means 09:00 in the doctor's own time zone, including across a daylight-saving change, so the browser turns the template into concrete UTC windows and the API stores them in one transaction.
 - **Insights are grouped in SQL, in the viewer's time zone.** `AT TIME ZONE` and `generate_series` bucket visits by local day (empty days included) and by weekday and hour, so a visit at 01:30 local time lands on the right day.
