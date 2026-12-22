@@ -26,6 +26,15 @@ enum AppointmentStatus {
   NO_SHOW
 }
 
+enum NotificationType {
+  BOOKED
+  CANCELLED
+  RESCHEDULED
+  VISIT_COMPLETED
+  VISIT_NO_SHOW
+  REVIEWED
+}
+
 model User {
   id             String        @id @default(uuid()) @db.Uuid
   name           String
@@ -36,6 +45,7 @@ model User {
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   slots          Slot[]
   appointments   Appointment[]
+  notifications  Notification[]
 
   @@map("users")
 }
@@ -71,4 +81,22 @@ model Appointment {
 
   @@index([patientId])
   @@map("appointments")
+}
+
+/// One row per recipient per change, written in the same transaction as the change.
+/// Holds facts, not sentences, so the browser can show times in the reader's time zone.
+model Notification {
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  type             NotificationType
+  actorName        String           @map("actor_name")
+  startsAt         DateTime         @map("starts_at") @db.Timestamptz(3)
+  previousStartsAt DateTime?        @map("previous_starts_at") @db.Timestamptz(3)
+  rating           Int?
+  readAt           DateTime?        @map("read_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notifications")
 }

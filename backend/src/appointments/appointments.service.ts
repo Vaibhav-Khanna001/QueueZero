@@ -4,8 +4,15 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AppointmentStatus, Prisma, Role, SlotStatus } from '@prisma/client';
+import {
+  AppointmentStatus,
+  NotificationType,
+  Prisma,
+  Role,
+  SlotStatus,
+} from '@prisma/client';
 import type { AuthUser } from '../auth/auth.types.js';
+import { notify } from '../notifications/notify.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AppointmentRangeQuery } from './dto/appointment-range.query.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
@@ -59,7 +66,7 @@ export class AppointmentsService {
    * appointments(slot_id) WHERE status <> 'CANCELLED' backs that up in the database.
    */
   async book(
-    patientId: string,
+    patient: AuthUser,
     { slotId, reason }: CreateAppointmentDto,
   ): Promise<AppointmentView> {
     try {
@@ -78,11 +85,18 @@ export class AppointmentsService {
           if (!exists) throw new NotFoundException('Slot not found');
           throw new ConflictException(SLOT_TAKEN);
         }
-        return tx.appointment.create({
-          data: { slotId, patientId, reason: reason || null },
+        const appointment = await tx.appointment.create({
+          data: { slotId, patientId: patient.id, reason: reason || null },
           include: slotWithDoctor,
           omit: patientOmit,
         });
+        await notify(tx, {
+          userId: appointment.slot.doctor.id,
+          type: NotificationType.BOOKED,
+          actorName: patient.name,
+          startsAt: appointment.slot.startsAt,
+        });
+        return appointment;
       });
     } catch (e) {
       // Safety net: the partial unique index rejected a second live appointment.
@@ -131,7 +145,12 @@ export class AppointmentsService {
           id,
           OR: [{ patientId: user.id }, { slot: { doctorId: user.id } }],
         },
-        select: { slotId: true, status: true },
+        select: {
+          slotId: true,
+          status: true,
+          patientId: true,
+          slot: { select: { doctorId: true, startsAt: true } },
+        },
       });
       if (!appointment) throw new NotFoundException('Appointment not found');
 
@@ -153,6 +172,16 @@ export class AppointmentsService {
         where: { id: appointment.slotId },
         data: { status: SlotStatus.AVAILABLE },
       });
+      // Tell the other side: the doctor when the patient cancels, and the other way round.
+      await notify(tx, {
+        userId:
+          user.id === appointment.patientId
+            ? appointment.slot.doctorId
+            : appointment.patientId,
+        type: NotificationType.CANCELLED,
+        actorName: user.name,
+        startsAt: appointment.slot.startsAt,
+      });
       return tx.appointment.findUniqueOrThrow({
         where: { id },
         include: slotWithDoctor,
@@ -167,11 +196,16 @@ export class AppointmentsService {
    */
   setOutcome(
     id: string,
-    doctorId: string,
+    doctor: AuthUser,
     status: VisitOutcome,
   ): Promise<DoctorAppointmentView> {
     const now = new Date();
+    const doctorId = doctor.id;
     return this.prisma.$transaction(async (tx) => {
+      const before = await tx.appointment.findFirst({
+        where: { id, slot: { doctorId } },
+        select: { status: true },
+      });
       // One conditional update, so a concurrent cancel can't slip in between check and write.
       const { count } = await tx.appointment.updateMany({
         where: {
@@ -182,10 +216,23 @@ export class AppointmentsService {
         data: { status, outcomeAt: now },
       });
       if (count === 0) await this.refuseDoctorChange(tx, id, doctorId);
-      return tx.appointment.findUniqueOrThrow({
+      const updated = await tx.appointment.findUniqueOrThrow({
         where: { id },
         include: slotWithDoctorAndPatient,
       });
+      // Only a real change is news; saving the same outcome twice stays quiet.
+      if (before?.status !== status) {
+        await notify(tx, {
+          userId: updated.patient.id,
+          type:
+            status === AppointmentStatus.COMPLETED
+              ? NotificationType.VISIT_COMPLETED
+              : NotificationType.VISIT_NO_SHOW,
+          actorName: doctor.name,
+          startsAt: updated.slot.startsAt,
+        });
+      }
+      return updated;
     });
   }
 
@@ -232,10 +279,11 @@ export class AppointmentsService {
    */
   async reschedule(
     id: string,
-    patientId: string,
+    patient: AuthUser,
     slotId: string,
   ): Promise<AppointmentView> {
     const now = new Date();
+    const patientId = patient.id;
     try {
       return await this.prisma.$transaction(async (tx) => {
         const current = await tx.appointment.findFirst({
@@ -243,7 +291,7 @@ export class AppointmentsService {
           select: {
             slotId: true,
             reason: true,
-            slot: { select: { doctorId: true } },
+            slot: { select: { doctorId: true, startsAt: true } },
           },
         });
         if (!current) throw new NotFoundException('Appointment not found');
@@ -285,11 +333,19 @@ export class AppointmentsService {
           data: { status: SlotStatus.BOOKED },
         });
         if (count === 0) throw new ConflictException(SLOT_TAKEN);
-        return tx.appointment.create({
+        const moved = await tx.appointment.create({
           data: { slotId, patientId, reason: current.reason },
           include: slotWithDoctor,
           omit: patientOmit,
         });
+        await notify(tx, {
+          userId: current.slot.doctorId,
+          type: NotificationType.RESCHEDULED,
+          actorName: patient.name,
+          startsAt: moved.slot.startsAt,
+          previousStartsAt: current.slot.startsAt,
+        });
+        return moved;
       });
     } catch (e) {
       if (isRaceLoss(e)) throw new ConflictException(SLOT_TAKEN);
@@ -298,37 +354,48 @@ export class AppointmentsService {
   }
 
   /** One review per completed visit, by the patient who had it. */
-  async review(
+  review(
     id: string,
-    patientId: string,
+    patient: AuthUser,
     { rating, comment }: ReviewDto,
   ): Promise<AppointmentView> {
-    // Conditional update: two concurrent reviews can't both see rating = null.
-    const { count } = await this.prisma.appointment.updateMany({
-      where: {
-        id,
-        patientId,
-        status: AppointmentStatus.COMPLETED,
-        rating: null,
-      },
-      data: { rating, review: comment || null, reviewedAt: new Date() },
-    });
-    if (count === 0) {
-      const appointment = await this.prisma.appointment.findFirst({
-        where: { id, patientId },
-        select: { status: true },
+    const patientId = patient.id;
+    return this.prisma.$transaction(async (tx) => {
+      // Conditional update: two concurrent reviews can't both see rating = null.
+      const { count } = await tx.appointment.updateMany({
+        where: {
+          id,
+          patientId,
+          status: AppointmentStatus.COMPLETED,
+          rating: null,
+        },
+        data: { rating, review: comment || null, reviewedAt: new Date() },
       });
-      if (!appointment) throw new NotFoundException('Appointment not found');
-      throw new ConflictException(
-        appointment.status === AppointmentStatus.COMPLETED
-          ? 'You have already reviewed this visit'
-          : 'Only completed visits can be reviewed',
-      );
-    }
-    return this.prisma.appointment.findUniqueOrThrow({
-      where: { id },
-      include: slotWithDoctor,
-      omit: patientOmit,
+      if (count === 0) {
+        const appointment = await tx.appointment.findFirst({
+          where: { id, patientId },
+          select: { status: true },
+        });
+        if (!appointment) throw new NotFoundException('Appointment not found');
+        throw new ConflictException(
+          appointment.status === AppointmentStatus.COMPLETED
+            ? 'You have already reviewed this visit'
+            : 'Only completed visits can be reviewed',
+        );
+      }
+      const reviewed = await tx.appointment.findUniqueOrThrow({
+        where: { id },
+        include: slotWithDoctor,
+        omit: patientOmit,
+      });
+      await notify(tx, {
+        userId: reviewed.slot.doctor.id,
+        type: NotificationType.REVIEWED,
+        actorName: patient.name,
+        startsAt: reviewed.slot.startsAt,
+        rating,
+      });
+      return reviewed;
     });
   }
 

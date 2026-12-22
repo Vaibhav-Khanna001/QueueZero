@@ -42,7 +42,7 @@ export class AppointmentsController {
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateAppointmentDto,
   ): Promise<AppointmentView> {
-    return this.appointments.book(user.id, dto);
+    return this.appointments.book(user, dto);
   }
 
   /** Patients: their bookings. Doctors: bookings on their slots, with the patient. */
@@ -71,7 +71,7 @@ export class AppointmentsController {
     @CurrentUser() user: AuthUser,
     @Body() dto: RescheduleDto,
   ): Promise<AppointmentView> {
-    return this.appointments.reschedule(id, user.id, dto.slotId);
+    return this.appointments.reschedule(id, user, dto.slotId);
   }
 
   /** Rate a completed visit, 1 to 5 stars, once. */
@@ -82,7 +82,7 @@ export class AppointmentsController {
     @CurrentUser() user: AuthUser,
     @Body() dto: ReviewDto,
   ): Promise<AppointmentView> {
-    return this.appointments.review(id, user.id, dto);
+    return this.appointments.review(id, user, dto);
   }
 
   /** Mark a visit that has started as completed or no-show. Slot's doctor only. */
@@ -93,7 +93,7 @@ export class AppointmentsController {
     @CurrentUser() user: AuthUser,
     @Body() dto: SetOutcomeDto,
   ): Promise<DoctorAppointmentView> {
-    return this.appointments.setOutcome(id, user.id, dto.status);
+    return this.appointments.setOutcome(id, user, dto.status);
   }
 
   /** Set the doctor's private notes on a visit. An empty string clears them. */
