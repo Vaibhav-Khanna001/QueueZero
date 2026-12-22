@@ -4,6 +4,7 @@ import { toDateKey } from '../../lib/dates'
 import { startOfWeek } from '../../lib/schedule'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { AvailabilityDialog } from './AvailabilityDialog'
+import { RecentActivity } from './RecentActivity'
 import { Schedule, type ScheduleView } from './Schedule'
 import { StatCards } from './StatCards'
 
@@ -26,6 +27,7 @@ export function SchedulePage() {
         onDayChange={setDay}
         onAddAvailability={() => setAdding(true)}
       />
+      <RecentActivity />
       <AvailabilityDialog open={adding} onClose={() => setAdding(false)} onPublished={setDay} />
     </>
   )

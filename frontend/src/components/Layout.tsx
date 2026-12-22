@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { serverWaking } from '../api/client'
 import { useAuth } from '../auth/auth-context'
+import { NotificationBell } from './NotificationBell'
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `rounded-md px-3 py-2 text-sm font-medium transition-colors ${
@@ -49,6 +50,7 @@ export function Layout() {
           <div className="ml-auto flex items-center gap-3">
             {user ? (
               <>
+                <NotificationBell viewAllTo={user.role === 'DOCTOR' ? '/dashboard' : '/appointments'} />
                 <span className="hidden text-sm text-slate-600 sm:inline">
                   {user.name}
                   <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">

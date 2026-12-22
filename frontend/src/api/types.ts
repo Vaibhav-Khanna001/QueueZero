@@ -105,3 +105,21 @@ export interface Insights {
   /** weekday: 0 = Sunday. */
   heatmap: { weekday: number; hour: number; count: number }[]
 }
+
+export type NotificationType = 'BOOKED' | 'CANCELLED' | 'RESCHEDULED' | 'VISIT_COMPLETED' | 'VISIT_NO_SHOW' | 'REVIEWED'
+
+export interface Notification {
+  id: string
+  type: NotificationType
+  actorName: string
+  startsAt: string
+  previousStartsAt: string | null
+  rating: number | null
+  readAt: string | null
+  createdAt: string
+}
+
+export interface NotificationFeed {
+  unread: number
+  items: Notification[]
+}

@@ -4,6 +4,7 @@ import type {
   AuthResponse,
   Doctor,
   Insights,
+  NotificationFeed,
   PublishManyInput,
   PublishSlotsInput,
   RegisterInput,
@@ -60,12 +61,18 @@ export const insightsApi = {
   get: (from: string, to: string) => api<Insights>('/insights', { query: { from, to, tz: timeZone } }),
 }
 
+export const notificationsApi = {
+  feed: () => api<NotificationFeed>('/notifications'),
+  markAllRead: () => api<null>('/notifications/read', { method: 'POST' }),
+}
+
 /** React Query keys, in one place so mutations can invalidate the right data. */
 export const queryKeys = {
   doctors: ['doctors'] as const,
   slots: (doctorId: string) => ['doctors', doctorId, 'slots'] as const,
   myAppointments: ['appointments', 'me'] as const,
   insights: ['insights'] as const,
+  notifications: ['notifications'] as const,
   reviews: (doctorId: string) => ['doctors', doctorId, 'reviews'] as const,
   patientHistory: (patientId: string) => ['appointments', 'patient', patientId] as const,
 }
