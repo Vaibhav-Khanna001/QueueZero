@@ -1,0 +1,52 @@
+# Render Blueprint: the API as a free web service and the React app as a static site.
+# The database is not on Render (its free PostgreSQL is deleted after 30 days): use Neon.
+# See "Deploy" in README.md for the step-by-step setup.
+
+services:
+  - type: web
+    name: queuezero-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: backend
+    # Free web services can't run a pre-deploy command, so migrations run during the build.
+    buildCommand: npm ci && npx prisma generate && npx prisma migrate deploy && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - backend/**
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: PORT
+        value: "10000"
+      - key: DATABASE_URL
+        sync: false # Neon's direct (unpooled) connection string, see README
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 1d
+      - key: CORS_ORIGIN
+        sync: false # the static site's URL, e.g. https://queuezero-web.onrender.com
+
+  - type: web
+    name: queuezero-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    buildFilter:
+      paths:
+        - frontend/**
+    routes:
+      # Single-page app: let React Router handle every path.
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_URL
+        sync: false # the API's URL plus /api, e.g. https://queuezero-api.onrender.com/api
