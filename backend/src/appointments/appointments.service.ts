@@ -42,7 +42,7 @@ export class AppointmentsService {
   /**
    * Books a slot. Safe under concurrency: the conditional update lets exactly one caller
    * flip the slot from AVAILABLE to BOOKED, and the partial unique index on
-   * appointments(slot_id) WHERE status = 'CONFIRMED' backs that up in the database.
+   * appointments(slot_id) WHERE status <> 'CANCELLED' backs that up in the database.
    */
   async book(
     patientId: string,
@@ -70,7 +70,7 @@ export class AppointmentsService {
         });
       });
     } catch (e) {
-      // Safety net: the partial unique index rejected a second CONFIRMED appointment.
+      // Safety net: the partial unique index rejected a second live appointment.
       if (
         e instanceof Prisma.PrismaClientKnownRequestError &&
         e.code === 'P2002'

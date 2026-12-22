@@ -22,6 +22,8 @@ enum SlotStatus {
 enum AppointmentStatus {
   CONFIRMED
   CANCELLED
+  COMPLETED
+  NO_SHOW
 }
 
 model User {
@@ -59,6 +61,8 @@ model Appointment {
   reason      String?
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   cancelledAt DateTime?         @map("cancelled_at") @db.Timestamptz(3)
+  outcomeAt   DateTime?         @map("outcome_at") @db.Timestamptz(3)
+  notes       String?
   slot        Slot              @relation(fields: [slotId], references: [id], onDelete: Cascade)
   patient     User              @relation(fields: [patientId], references: [id], onDelete: Cascade)
 

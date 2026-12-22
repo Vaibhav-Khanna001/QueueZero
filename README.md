@@ -58,12 +58,12 @@ PostgreSQL locks the row for the update. When two requests race, the second wait
 **2. A partial unique index as a safety net.**
 
 ```sql
-CREATE UNIQUE INDEX appointments_one_confirmed_per_slot
+CREATE UNIQUE INDEX appointments_one_live_per_slot
   ON appointments (slot_id)
-  WHERE status = 'CONFIRMED';
+  WHERE status <> 'CANCELLED';
 ```
 
-Even if a future code change skipped the first check, the database would still refuse a second confirmed appointment for the same slot. Because the index only covers `CONFIRMED` rows, a cancelled appointment doesn't stop the slot from being booked again.
+Even if a future code change skipped the first check, the database would still refuse a second live appointment (confirmed, completed or no-show) for the same slot. Because the index skips `CANCELLED` rows, a cancelled appointment doesn't stop the slot from being booked again.
 
 ```mermaid
 sequenceDiagram
@@ -128,9 +128,11 @@ erDiagram
         uuid id PK
         uuid slot_id FK
         uuid patient_id FK
-        enum status "CONFIRMED or CANCELLED"
+        enum status "CONFIRMED, CANCELLED, COMPLETED or NO_SHOW"
         string reason
+        string notes "private to the doctor"
         timestamptz cancelled_at
+        timestamptz outcome_at
     }
 ```
 
