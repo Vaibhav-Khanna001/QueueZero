@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { slotsApi } from '../../api/endpoints'
 import { Modal } from '../../components/Modal'
-import { Button, ErrorBanner, Field } from '../../components/ui'
+import { Button, ErrorBanner, Field, SelectField } from '../../components/ui'
 import { addDays, localToIso, toDateKey } from '../../lib/dates'
 import { messageOf } from '../../lib/errors'
 import { templateWindows } from '../../lib/schedule'
@@ -10,41 +10,10 @@ import { useRefreshDoctorData } from './useDoctorData'
 
 const SLOT_LENGTHS = [15, 20, 30, 45, 60]
 
-/** A select styled like Field: appearance-none so it takes the same padding, and height, in every browser. */
-export function SlotLengthSelect({ id = 'slotMinutes' }: { id?: string }) {
-  return (
-    <div>
-      <label htmlFor={id} className="block text-sm font-medium text-slate-700">
-        Slot length
-      </label>
-      <div className="relative mt-1">
-        <select
-          id={id}
-          name="slotMinutes"
-          defaultValue={30}
-          className="block w-full appearance-none rounded-lg border border-slate-300 bg-white py-2 pr-10 pl-3 text-slate-900 shadow-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-        >
-          {SLOT_LENGTHS.map((minutes) => (
-            <option key={minutes} value={minutes}>
-              {minutes} minutes
-            </option>
-          ))}
-        </select>
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 20 20"
-          fill="currentColor"
-          className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 text-slate-500"
-        >
-          <path
-            fillRule="evenodd"
-            d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.06l3.71-3.83a.75.75 0 1 1 1.08 1.04l-4.25 4.39a.75.75 0 0 1-1.08 0L5.21 8.27a.75.75 0 0 1 .02-1.06Z"
-            clipRule="evenodd"
-          />
-        </svg>
-      </div>
-    </div>
-  )
+const slotLengthOptions = SLOT_LENGTHS.map((m) => ({ value: m, label: `${m} minutes` }))
+
+function SlotLengthSelect({ id = 'slotMinutes' }: { id?: string }) {
+  return <SelectField label="Slot length" id={id} name="slotMinutes" defaultValue={30} options={slotLengthOptions} />
 }
 
 export function Success({ children }: { children: string }) {
@@ -175,23 +144,13 @@ function WeeklyForm({ onPublished }: { onPublished: (day: string) => void }) {
       </div>
       <div className="grid grid-cols-2 gap-3">
         <SlotLengthSelect id="weekly-slotMinutes" />
-        <div>
-          <label htmlFor="weeks" className="block text-sm font-medium text-slate-700">
-            For the next
-          </label>
-          <select
-            id="weeks"
-            name="weeks"
-            defaultValue={2}
-            className="mt-1 block w-full appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-          >
-            {[1, 2, 3, 4].map((n) => (
-              <option key={n} value={n}>
-                {n} week{n === 1 ? '' : 's'}
-              </option>
-            ))}
-          </select>
-        </div>
+        <SelectField
+          label="For the next"
+          name="weeks"
+          id="weeks"
+          defaultValue={2}
+          options={[1, 2, 3, 4].map((n) => ({ value: n, label: `${n} week${n === 1 ? '' : 's'}` }))}
+        />
       </div>
       <p className="text-xs text-slate-500">
         Starts tomorrow. Days that already have slots in this window are skipped.

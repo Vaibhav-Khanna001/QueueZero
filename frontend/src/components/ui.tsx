@@ -130,3 +130,45 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
     </div>
   )
 }
+
+type SelectFieldProps = React.SelectHTMLAttributes<HTMLSelectElement> & {
+  label: string
+  options: { value: string | number; label: string }[]
+}
+
+/** A select styled like Field: appearance-none so it takes the same padding, and height, in every browser. */
+export function SelectField({ label, id, options, ...props }: SelectFieldProps) {
+  const selectId = id ?? props.name
+  return (
+    <div>
+      <label htmlFor={selectId} className="block text-sm font-medium text-slate-700">
+        {label}
+      </label>
+      <div className="relative mt-1">
+        <select
+          id={selectId}
+          {...props}
+          className="block w-full appearance-none rounded-lg border border-slate-300 bg-white py-2 pr-10 pl-3 text-slate-900 shadow-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+        >
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 20 20"
+          fill="currentColor"
+          className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 text-slate-500"
+        >
+          <path
+            fillRule="evenodd"
+            d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.06l3.71-3.83a.75.75 0 1 1 1.08 1.04l-4.25 4.39a.75.75 0 0 1-1.08 0L5.21 8.27a.75.75 0 0 1 .02-1.06Z"
+            clipRule="evenodd"
+          />
+        </svg>
+      </div>
+    </div>
+  )
+}

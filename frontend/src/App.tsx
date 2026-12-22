@@ -3,6 +3,8 @@ import { GuestRoute, HomeRedirect, ProtectedRoute } from './auth/ProtectedRoute'
 import { Layout } from './components/Layout'
 import { AppointmentsPage } from './pages/AppointmentsPage'
 import { DashboardLayout } from './pages/dashboard/DashboardLayout'
+import { InsightsPage } from './pages/dashboard/InsightsPage'
+import { PatientHistoryPage } from './pages/dashboard/PatientHistoryPage'
 import { SchedulePage } from './pages/dashboard/SchedulePage'
 import { DoctorPage } from './pages/DoctorPage'
 import { DoctorsPage } from './pages/DoctorsPage'
@@ -27,6 +29,8 @@ export default function App() {
         <Route element={<ProtectedRoute role="DOCTOR" />}>
           <Route path="/dashboard" element={<DashboardLayout />}>
             <Route index element={<SchedulePage />} />
+            <Route path="insights" element={<InsightsPage />} />
+            <Route path="patients/:id" element={<PatientHistoryPage />} />
           </Route>
         </Route>
         <Route path="*" element={<NotFoundPage />} />
