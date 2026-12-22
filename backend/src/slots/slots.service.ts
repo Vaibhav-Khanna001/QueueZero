@@ -2,26 +2,94 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, SlotStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  CreateSlotsBatchDto,
+  SlotWindowDto,
+} from './dto/create-slots-batch.dto.js';
 import { CreateSlotsDto } from './dto/create-slots.dto.js';
 
 const MINUTE_MS = 60_000;
 const MAX_WINDOW_MS = 12 * 60 * MINUTE_MS;
 const OVERLAP_MESSAGE = 'This window overlaps slots you have already published';
 
+type SlotRow = Prisma.SlotCreateManyInput & { startsAt: Date; endsAt: Date };
+
 @Injectable()
 export class SlotsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Splits an availability window into whole slots and stores them. */
+  /** Splits an availability window into whole slots and stores them. 409 if it overlaps. */
   async publish(
     doctorId: string,
     dto: CreateSlotsDto,
   ): Promise<{ created: number }> {
-    const start = new Date(dto.startsAt).getTime();
-    const end = new Date(dto.endsAt).getTime();
+    const slots = this.buildSlots(doctorId, dto, dto.slotMinutes);
+    return this.withOverlapSafety(doctorId, async (tx) => {
+      if (await this.overlapsStored(tx, doctorId, slots)) {
+        throw new ConflictException(OVERLAP_MESSAGE);
+      }
+      const { count } = await tx.slot.createMany({ data: slots });
+      return { created: count };
+    });
+  }
+
+  /**
+   * Publishes many windows at once, all or nothing on validation. Windows that overlap
+   * stored slots, or an earlier window in the same request, are skipped and counted.
+   */
+  async publishMany(
+    doctorId: string,
+    dto: CreateSlotsBatchDto,
+  ): Promise<{ created: number; skipped: number }> {
+    const windows = dto.windows.map((w) =>
+      this.buildSlots(doctorId, w, dto.slotMinutes),
+    );
+    return this.withOverlapSafety(doctorId, async (tx) => {
+      const accepted: SlotRow[][] = [];
+      for (const slots of windows) {
+        const clashesWithBatch = accepted.some((other) =>
+          rangesOverlap(slots, other),
+        );
+        if (
+          !clashesWithBatch &&
+          !(await this.overlapsStored(tx, doctorId, slots))
+        ) {
+          accepted.push(slots);
+        }
+      }
+      const { count } = await tx.slot.createMany({ data: accepted.flat() });
+      return { created: count, skipped: windows.length - accepted.length };
+    });
+  }
+
+  /** Deletes an open slot. Booked slots must be cancelled first. */
+  async remove(doctorId: string, slotId: string): Promise<void> {
+    // Conditional delete: a booking that lands first flips the slot to BOOKED and wins.
+    const { count } = await this.prisma.slot.deleteMany({
+      where: { id: slotId, doctorId, status: SlotStatus.AVAILABLE },
+    });
+    if (count > 0) return;
+    const exists = await this.prisma.slot.count({
+      where: { id: slotId, doctorId },
+    });
+    if (!exists) throw new NotFoundException('Slot not found');
+    throw new ConflictException(
+      'This slot is booked. Cancel the appointment first.',
+    );
+  }
+
+  /** Validates one window and splits it into whole slots. */
+  private buildSlots(
+    doctorId: string,
+    window: SlotWindowDto,
+    slotMinutes: number,
+  ): SlotRow[] {
+    const start = new Date(window.startsAt).getTime();
+    const end = new Date(window.endsAt).getTime();
 
     if (end <= start) {
       throw new BadRequestException('endsAt must be after startsAt');
@@ -33,8 +101,8 @@ export class SlotsService {
       throw new BadRequestException('A window can be at most 12 hours long');
     }
 
-    const step = dto.slotMinutes * MINUTE_MS;
-    const slots: Prisma.SlotCreateManyInput[] = [];
+    const step = slotMinutes * MINUTE_MS;
+    const slots: SlotRow[] = [];
     for (let t = start; t + step <= end; t += step) {
       slots.push({
         doctorId,
@@ -45,25 +113,34 @@ export class SlotsService {
     if (slots.length === 0) {
       throw new BadRequestException('Window is shorter than one slot');
     }
-    const firstStart = slots[0].startsAt;
-    const lastEnd = slots[slots.length - 1].endsAt;
+    return slots;
+  }
 
+  private async overlapsStored(
+    tx: Prisma.TransactionClient,
+    doctorId: string,
+    slots: SlotRow[],
+  ): Promise<boolean> {
+    const overlapping = await tx.slot.count({
+      where: {
+        doctorId,
+        startsAt: { lt: slots[slots.length - 1].endsAt },
+        endsAt: { gt: slots[0].startsAt },
+      },
+    });
+    return overlapping > 0;
+  }
+
+  /** Runs a publish with the per-doctor lock, mapping a duplicate start time to 409. */
+  private async withOverlapSafety<T>(
+    doctorId: string,
+    work: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         // Serialize publishes per doctor so two concurrent requests can't both pass the overlap check.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${doctorId}))`;
-
-        const overlapping = await tx.slot.count({
-          where: {
-            doctorId,
-            startsAt: { lt: lastEnd },
-            endsAt: { gt: firstStart },
-          },
-        });
-        if (overlapping > 0) throw new ConflictException(OVERLAP_MESSAGE);
-
-        const { count } = await tx.slot.createMany({ data: slots });
-        return { created: count };
+        return work(tx);
       });
     } catch (e) {
       // Safety net: the (doctor_id, starts_at) unique index rejected a duplicate.
@@ -77,3 +154,7 @@ export class SlotsService {
     }
   }
 }
+
+const rangesOverlap = (a: SlotRow[], b: SlotRow[]): boolean =>
+  a[0].startsAt < b[b.length - 1].endsAt &&
+  b[0].startsAt < a[a.length - 1].endsAt;
