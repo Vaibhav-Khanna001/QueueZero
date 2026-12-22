@@ -9,9 +9,16 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AppointmentRangeQuery } from './dto/appointment-range.query.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
+import type { ReviewDto } from './dto/review.dto.js';
 import type { VisitOutcome } from './dto/set-outcome.dto.js';
 
 const SLOT_TAKEN = 'Slot is no longer available';
+const NOT_UPCOMING = 'Only upcoming appointments can be rescheduled';
+
+/** A unique-index violation (P2002) or a deadlock/write conflict (P2034) between racing transactions. */
+const isRaceLoss = (e: unknown): boolean =>
+  e instanceof Prisma.PrismaClientKnownRequestError &&
+  (e.code === 'P2002' || e.code === 'P2034');
 
 /** The slot and its doctor, as embedded in every appointment response. */
 export const slotWithDoctor = {
@@ -79,12 +86,7 @@ export class AppointmentsService {
       });
     } catch (e) {
       // Safety net: the partial unique index rejected a second live appointment.
-      if (
-        e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === 'P2002'
-      ) {
-        throw new ConflictException(SLOT_TAKEN);
-      }
+      if (isRaceLoss(e)) throw new ConflictException(SLOT_TAKEN);
       throw e;
     }
   }
@@ -222,6 +224,112 @@ export class AppointmentsService {
     });
     if (history.length === 0) throw new NotFoundException('Patient not found');
     return history;
+  }
+
+  /**
+   * Moves an upcoming appointment to another slot of the same doctor, in one transaction:
+   * the old booking is cancelled and its slot freed only if the new slot can be claimed.
+   */
+  async reschedule(
+    id: string,
+    patientId: string,
+    slotId: string,
+  ): Promise<AppointmentView> {
+    const now = new Date();
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const current = await tx.appointment.findFirst({
+          where: { id, patientId },
+          select: {
+            slotId: true,
+            reason: true,
+            slot: { select: { doctorId: true } },
+          },
+        });
+        if (!current) throw new NotFoundException('Appointment not found');
+        if (current.slotId === slotId) {
+          throw new BadRequestException('Pick a different slot');
+        }
+        const target = await tx.slot.findUnique({
+          where: { id: slotId },
+          select: { doctorId: true },
+        });
+        if (!target) throw new NotFoundException('Slot not found');
+        if (target.doctorId !== current.slot.doctorId) {
+          throw new BadRequestException('Pick a slot with the same doctor');
+        }
+
+        // Release the old booking (conditional, like cancel)...
+        const { count: released } = await tx.appointment.updateMany({
+          where: {
+            id,
+            status: AppointmentStatus.CONFIRMED,
+            slot: { startsAt: { gt: now } },
+          },
+          data: { status: AppointmentStatus.CANCELLED, cancelledAt: now },
+        });
+        if (released === 0) throw new ConflictException(NOT_UPCOMING);
+        await tx.slot.update({
+          where: { id: current.slotId },
+          data: { status: SlotStatus.AVAILABLE },
+        });
+
+        // ...then claim the new slot with the same compare-and-set as booking. If it fails,
+        // the exception rolls the whole transaction back and the old booking stands.
+        const { count } = await tx.slot.updateMany({
+          where: {
+            id: slotId,
+            status: SlotStatus.AVAILABLE,
+            startsAt: { gt: now },
+          },
+          data: { status: SlotStatus.BOOKED },
+        });
+        if (count === 0) throw new ConflictException(SLOT_TAKEN);
+        return tx.appointment.create({
+          data: { slotId, patientId, reason: current.reason },
+          include: slotWithDoctor,
+          omit: patientOmit,
+        });
+      });
+    } catch (e) {
+      if (isRaceLoss(e)) throw new ConflictException(SLOT_TAKEN);
+      throw e;
+    }
+  }
+
+  /** One review per completed visit, by the patient who had it. */
+  async review(
+    id: string,
+    patientId: string,
+    { rating, comment }: ReviewDto,
+  ): Promise<AppointmentView> {
+    // Conditional update: two concurrent reviews can't both see rating = null.
+    const { count } = await this.prisma.appointment.updateMany({
+      where: {
+        id,
+        patientId,
+        status: AppointmentStatus.COMPLETED,
+        rating: null,
+      },
+      data: { rating, review: comment || null, reviewedAt: new Date() },
+    });
+    if (count === 0) {
+      const appointment = await this.prisma.appointment.findFirst({
+        where: { id, patientId },
+        select: { status: true },
+      });
+      if (!appointment) throw new NotFoundException('Appointment not found');
+      throw new ConflictException(
+        appointment.status === AppointmentStatus.COMPLETED
+          ? 'You have already reviewed this visit'
+          : 'Only completed visits can be reviewed',
+      );
+    }
+    return this.prisma.appointment.findUniqueOrThrow({
+      where: { id },
+      include: slotWithDoctor,
+      omit: patientOmit,
+    });
   }
 
   /** Explains why a doctor's conditional update matched nothing. */

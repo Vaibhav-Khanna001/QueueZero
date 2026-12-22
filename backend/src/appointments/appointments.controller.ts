@@ -23,6 +23,8 @@ import {
 } from './appointments.service.js';
 import { AppointmentRangeQuery } from './dto/appointment-range.query.js';
 import { CreateAppointmentDto } from './dto/create-appointment.dto.js';
+import { RescheduleDto } from './dto/reschedule.dto.js';
+import { ReviewDto } from './dto/review.dto.js';
 import { SetOutcomeDto } from './dto/set-outcome.dto.js';
 import { UpdateNotesDto } from './dto/update-notes.dto.js';
 
@@ -59,6 +61,28 @@ export class AppointmentsController {
     @CurrentUser() user: AuthUser,
   ): Promise<AppointmentView> {
     return this.appointments.cancel(id, user);
+  }
+
+  /** Move an upcoming booking to another slot of the same doctor. All or nothing. */
+  @Post(':id/reschedule')
+  @Roles(Role.PATIENT)
+  reschedule(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: RescheduleDto,
+  ): Promise<AppointmentView> {
+    return this.appointments.reschedule(id, user.id, dto.slotId);
+  }
+
+  /** Rate a completed visit, 1 to 5 stars, once. */
+  @Post(':id/review')
+  @Roles(Role.PATIENT)
+  review(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ReviewDto,
+  ): Promise<AppointmentView> {
+    return this.appointments.review(id, user.id, dto);
   }
 
   /** Mark a visit that has started as completed or no-show. Slot's doctor only. */
