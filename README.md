@@ -26,6 +26,7 @@ QueueZero is a small, complete booking system built around getting that one thin
 - Open a patient's full visit history with you, including your past notes
 - Insights for the last 30, 60 or 90 days: visits per day by outcome, and a heatmap of the busiest weekdays and hours
 - Remove an open slot, or cancel an appointment, which frees the slot for someone else
+- A "Recent activity" feed and a notification bell: bookings, cancellations, reschedules and reviews as they happen
 
 **For patients**
 - Browse doctors by name or specialization chip, with each doctor's average rating and next available time
@@ -34,12 +35,16 @@ QueueZero is a small, complete booking system built around getting that one thin
 - Reschedule to another time with the same doctor: the old slot is only released once the new one is secured
 - Rate a completed visit from 1 to 5 stars with an optional comment; other patients see only your first name
 - See upcoming and past appointments, and cancel the ones they can't make
+- Get notified when the doctor cancels or records the outcome of a visit
 
 **Under the hood**
-- Double-booking is prevented by the database itself, not only by application code (see below)
+- Double-booking is prevented by the database itself, not only by application code (see below), and so are overlapping slots, by a PostgreSQL exclusion constraint
+- Every notification is written in the same transaction as the change it describes, so it can't exist without the change or go missing after it
+- Login is rate-limited to 10 attempts a minute per IP and email
 - JWT authentication with role-based access control for `DOCTOR` and `PATIENT`
 - Strict request validation: unknown fields are rejected, so a client can't slip fields such as `status` into a request
 - Interactive API documentation with Swagger at `/api/docs`
+- CI on every push: lint, build, migrations from scratch, the e2e suite against PostgreSQL 16, and the frontend's unit tests and build
 - One-command database with Docker Compose, and a seed script with demo data
 
 ## Screenshots
@@ -118,6 +123,7 @@ erDiagram
     USERS ||--o{ SLOTS : "publishes (doctor)"
     USERS ||--o{ APPOINTMENTS : "books (patient)"
     SLOTS ||--o{ APPOINTMENTS : "booking history"
+    USERS ||--o{ NOTIFICATIONS : receives
     USERS {
         uuid id PK
         string name
@@ -146,9 +152,19 @@ erDiagram
         string review
         timestamptz reviewed_at
     }
+    NOTIFICATIONS {
+        uuid id PK
+        uuid user_id FK "recipient"
+        enum type "BOOKED, CANCELLED, RESCHEDULED, VISIT_COMPLETED, VISIT_NO_SHOW or REVIEWED"
+        string actor_name
+        timestamptz starts_at
+        timestamptz previous_starts_at "reschedules only"
+        int rating "reviews only"
+        timestamptz read_at
+    }
 ```
 
-Constraints: `UNIQUE (doctor_id, starts_at)` on slots, the partial unique index above on appointments, and `CHECK (rating BETWEEN 1 AND 5)`.
+Constraints: `UNIQUE (doctor_id, starts_at)` and `EXCLUDE USING gist (doctor_id WITH =, tstzrange(starts_at, ends_at) WITH &&)` on slots, the partial unique index above on appointments, and `CHECK (rating BETWEEN 1 AND 5)`.
 
 ## API
 
@@ -158,7 +174,7 @@ Base URL: `http://localhost:3000/api`. Interactive docs: `http://localhost:3000/
 |---|---|---|---|
 | GET | `/health` | Public | Service and database status |
 | POST | `/auth/register` | Public | Create a doctor or patient account; returns a JWT |
-| POST | `/auth/login` | Public | Exchange email and password for a JWT |
+| POST | `/auth/login` | Public | Exchange email and password for a JWT (`429` after 10 attempts a minute for one IP and email) |
 | GET | `/auth/me` | Signed in | The current user |
 | GET | `/doctors` | Public | Doctors with their specialization, average rating and next available time |
 | GET | `/doctors/:id/reviews` | Public | A doctor's 10 latest reviews, with the patient's first name only |
@@ -174,11 +190,13 @@ Base URL: `http://localhost:3000/api`. Interactive docs: `http://localhost:3000/
 | PATCH | `/appointments/:id/outcome` | Doctor | Mark a visit that has started `COMPLETED` or `NO_SHOW` |
 | PATCH | `/appointments/:id/notes` | Doctor | Private notes on a visit, never sent to the patient |
 | GET | `/patients/:id/appointments` | Doctor | A patient's visits with you, newest first (`404` if they never booked you) |
+| GET | `/notifications` | Signed in | Unread count and the 20 latest notifications |
+| POST | `/notifications/read` | Signed in | Mark all as read (`204`) |
 | GET | `/insights?from=&to=&tz=` | Doctor | Totals, visits per local day and a weekday × hour heatmap, grouped in SQL in your time zone |
 
 "Owner" means the patient who booked or the doctor whose slot it is.
 
-Status codes are consistent across the API: `400` invalid input, `401` missing or invalid token, `403` wrong role, `404` not found (or not yours), `409` conflict (slot taken, overlapping availability, already cancelled, email in use).
+Status codes are consistent across the API: `400` invalid input, `401` missing or invalid token, `403` wrong role, `404` not found (or not yours), `409` conflict (slot taken, overlapping availability, already cancelled, email in use), `429` too many login attempts.
 
 ```bash
 curl -X POST http://localhost:3000/api/appointments \
@@ -274,9 +292,14 @@ The seed creates slots for the next 5 days; run it again to add more (it never d
 ```bash
 cd backend
 npm run test:e2e   # needs the database running; includes the concurrent-booking test
+
+cd ../frontend
+npm test           # unit tests for the date, scheduling and notification helpers
 ```
 
-The e2e tests boot the real app (same validation, guards and CORS as `npm run start:dev`) against the database in `DATABASE_URL`. Each test file creates its own users on a unique email domain and deletes them when it finishes, so the files run in parallel without interfering. They cover concurrent booking (25 patients, one slot), visit outcomes and notes privacy, availability (batch publish, delete), insights (time-zone bucketing, empty days, validation), rescheduling (including two patients racing for the same new slot) and reviews.
+The e2e tests boot the real app (same validation, guards and CORS as `npm run start:dev`) against the database in `DATABASE_URL`. Each test file creates its own users on a unique email domain and deletes them when it finishes, so the files run in parallel without interfering. They cover concurrent booking (25 patients, one slot), visit outcomes and notes privacy, availability (batch publish, delete), insights (time-zone bucketing, empty days, validation), rescheduling (including two patients racing for the same new slot), reviews, notifications (who gets told, and nothing on a refused change), the login rate limit, and ten overlapping publishes sent at once, of which exactly one succeeds.
+
+The frontend's unit tests run in the `Europe/London` time zone, so the daylight-saving cases (a weekly template across the March clock change) are checked on any machine. GitHub Actions runs both suites on every push, with migrations applied to an empty PostgreSQL 16 database first.
 
 API docs are generated from the code with Swagger and served at `http://localhost:3000/api/docs` (raw OpenAPI JSON at `/api/docs-json`). Click **Authorize** and paste an `accessToken` from `/auth/login` to try the protected endpoints.
 
@@ -286,17 +309,19 @@ API docs are generated from the code with Swagger and served at `http://localhos
 QueueZero/
 ├── docker-compose.yml          # PostgreSQL 16
 ├── render.yaml                 # Render Blueprint (free deploy)
+├── .github/workflows/ci.yml    # lint, tests and builds on every push
 ├── backend/                    # NestJS API
 │   ├── prisma/
 │   │   ├── schema.prisma
 │   │   ├── migrations/         # includes the partial unique index
 │   │   └── seed.ts
 │   ├── src/
-│   │   ├── auth/               # register, login, JWT guard, roles guard
+│   │   ├── auth/               # register, login (rate-limited), JWT guard, roles guard
 │   │   ├── doctors/            # doctor directory, ratings, reviews and public slot listing
 │   │   ├── slots/              # publishing availability (single, batch), removing open slots
 │   │   ├── appointments/       # booking, rescheduling, cancellation, outcomes, notes, reviews, history
 │   │   ├── insights/           # per-day trends and busiest hours, aggregated in SQL
+│   │   ├── notifications/      # feed and read state; written inside each booking transaction
 │   │   ├── health/
 │   │   ├── common/             # shared validators and transforms
 │   │   ├── prisma/             # PrismaService
@@ -309,6 +334,8 @@ QueueZero/
 │       ├── insights.e2e-spec.ts
 │       ├── reschedule-review.e2e-spec.ts # concurrent reschedules onto one slot, reviews
 │       ├── doctors.e2e-spec.ts # ratings, next available time, public reviews
+│       ├── notifications.e2e-spec.ts
+│       ├── login-throttle.e2e-spec.ts
 │       ├── health.e2e-spec.ts
 │       └── helpers.ts          # boots the app, registers users, cleans up
 └── frontend/                   # React + Vite
@@ -318,14 +345,16 @@ QueueZero/
         ├── pages/              # login, register, doctors, slots, appointments
         │   └── dashboard/      # doctor's schedule, insights and patient history
         ├── components/
-        └── lib/                # date and scheduling helpers (local time ↔ UTC)
+        └── lib/                # date, scheduling and notification helpers, with unit tests
 ```
 
 ## Design decisions
 
 - **A conditional update instead of check-then-insert.** Reading a slot and then writing to it leaves a gap that concurrent requests slip through. A single conditional `UPDATE` closes the gap with a row lock that lasts only as long as the transaction.
 - **A conditional update instead of `SERIALIZABLE` isolation.** Serializable isolation would also be correct, but the losing transaction fails with a serialization error that has to be retried. The conditional update gives a clear yes or no on the first attempt.
-- **Publishing slots is serialized per doctor.** The overlap check and the insert run in one transaction under a per-doctor advisory lock, so two publish requests sent at once can't both pass the check and create overlapping slots.
+- **Overlapping slots are impossible, not just unlikely.** An exclusion constraint (`btree_gist`) rejects any two slots of one doctor whose time ranges overlap, even from concurrent requests. The API still checks first so the usual case gets a friendly `409`, and turns a constraint violation (SQLSTATE `23P01`) into the same `409`. This replaced a per-doctor advisory lock: the database enforces the rule without serializing every publish.
+- **Notifications store facts, not sentences.** Each row holds who acted, the visit time and the type; the browser writes the sentence, so times appear in the reader's own time zone.
+- **Login is rate-limited per IP and email together.** Guessing one account's password is slowed down, without locking out everyone behind a shared IP. The counters live in memory, which suits a single instance; several instances would need a shared store such as Redis.
 - **Rescheduling claims the new slot before releasing the old one.** It is one transaction that uses the same conditional update as booking; if the new slot was just taken, the transaction rolls back and the patient keeps their original time.
 - **Doctor notes never leave the server for a patient.** Patient-facing queries omit the `notes` column in the database query itself, so a future change to a response can't leak them.
 - **Weekly hours are expanded in the browser.** "Mon–Fri 09:00–13:00" means 09:00 in the doctor's own time zone, including across a daylight-saving change, so the browser turns the template into concrete UTC windows and the API stores them in one transaction.
@@ -341,9 +370,9 @@ QueueZero/
 
 - Temporary slot holds (for example 5 minutes, in Redis) while a patient fills in their details
 - Email or SMS reminders the day before, to reduce no-shows
-- A PostgreSQL exclusion constraint (`btree_gist`) so overlapping slots are impossible at the database level
-- Refresh tokens in `httpOnly` cookies, and rate limiting on login
-- Docker images for deployment, and CI that runs the e2e suite on every push
+- Refresh tokens in `httpOnly` cookies
+- Real-time updates over Server-Sent Events instead of polling every 30 seconds
+- Docker images for deployment
 
 ## License
 
