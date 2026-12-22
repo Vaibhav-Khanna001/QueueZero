@@ -91,22 +91,33 @@ export function Field({ label, hint, id, ...props }: FieldProps) {
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return (
-    <div className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm ${className}`}>{children}</div>
-  )
+  return <div className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm ${className}`}>{children}</div>
 }
 
 const badgeStyles = {
-  CONFIRMED: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20',
+  CONFIRMED: 'bg-teal-50 text-teal-800 ring-teal-600/20',
   CANCELLED: 'bg-slate-100 text-slate-600 ring-slate-500/20',
+  COMPLETED: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20',
+  NO_SHOW: 'bg-amber-50 text-amber-800 ring-amber-600/20',
   PAST: 'bg-sky-50 text-sky-800 ring-sky-600/20',
 }
 
-export function StatusBadge({ status }: { status: keyof typeof badgeStyles }) {
-  const label = { CONFIRMED: 'Confirmed', CANCELLED: 'Cancelled', PAST: 'Completed' }[status]
+const badgeLabels: Record<keyof typeof badgeStyles, string> = {
+  CONFIRMED: 'Confirmed',
+  CANCELLED: 'Cancelled',
+  COMPLETED: 'Completed',
+  NO_SHOW: 'No-show',
+  PAST: 'Past',
+}
+
+export type BadgeStatus = keyof typeof badgeStyles
+
+export function StatusBadge({ status }: { status: BadgeStatus }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${badgeStyles[status]}`}>
-      {label}
+    <span
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${badgeStyles[status]}`}
+    >
+      {badgeLabels[status]}
     </span>
   )
 }

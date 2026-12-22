@@ -3,17 +3,19 @@ import type {
   Appointment,
   AuthResponse,
   Doctor,
+  Insights,
+  PublishManyInput,
   PublishSlotsInput,
   RegisterInput,
   Slot,
   User,
+  VisitOutcome,
 } from './types'
 
 export const authApi = {
   login: (email: string, password: string) =>
     api<AuthResponse>('/auth/login', { method: 'POST', body: { email, password } }),
-  register: (input: RegisterInput) =>
-    api<AuthResponse>('/auth/register', { method: 'POST', body: input }),
+  register: (input: RegisterInput) => api<AuthResponse>('/auth/register', { method: 'POST', body: input }),
   me: () => api<User>('/auth/me'),
 }
 
@@ -24,16 +26,32 @@ export const doctorsApi = {
 }
 
 export const slotsApi = {
-  publish: (input: PublishSlotsInput) =>
-    api<{ created: number }>('/slots', { method: 'POST', body: input }),
+  publish: (input: PublishSlotsInput) => api<{ created: number }>('/slots', { method: 'POST', body: input }),
+  publishMany: (input: PublishManyInput) =>
+    api<{ created: number; skipped: number }>('/slots/batch', { method: 'POST', body: input }),
+  remove: (id: string) => api<null>(`/slots/${id}`, { method: 'DELETE' }),
 }
 
 export const appointmentsApi = {
   book: (slotId: string, reason?: string) =>
     api<Appointment>('/appointments', { method: 'POST', body: { slotId, reason } }),
-  mine: () => api<Appointment[]>('/appointments/me'),
-  cancel: (id: string) =>
-    api<Appointment>(`/appointments/${id}/cancel`, { method: 'PATCH' }),
+  mine: (range?: { from: string; to: string }) => api<Appointment[]>('/appointments/me', { query: range }),
+  cancel: (id: string) => api<Appointment>(`/appointments/${id}/cancel`, { method: 'PATCH' }),
+  setOutcome: (id: string, status: VisitOutcome) =>
+    api<Appointment>(`/appointments/${id}/outcome`, { method: 'PATCH', body: { status } }),
+  setNotes: (id: string, notes: string) =>
+    api<Appointment>(`/appointments/${id}/notes`, { method: 'PATCH', body: { notes } }),
+}
+
+export const patientsApi = {
+  history: (patientId: string) => api<Appointment[]>(`/patients/${patientId}/appointments`),
+}
+
+/** The browser's IANA time zone, so the API groups days the way the doctor sees them. */
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+export const insightsApi = {
+  get: (from: string, to: string) => api<Insights>('/insights', { query: { from, to, tz: timeZone } }),
 }
 
 /** React Query keys, in one place so mutations can invalidate the right data. */
@@ -41,4 +59,6 @@ export const queryKeys = {
   doctors: ['doctors'] as const,
   slots: (doctorId: string) => ['doctors', doctorId, 'slots'] as const,
   myAppointments: ['appointments', 'me'] as const,
+  insights: ['insights'] as const,
+  patientHistory: (patientId: string) => ['appointments', 'patient', patientId] as const,
 }

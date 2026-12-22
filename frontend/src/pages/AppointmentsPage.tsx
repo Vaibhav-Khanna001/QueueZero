@@ -16,7 +16,7 @@ export function AppointmentsPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const { data, isPending, error, dataUpdatedAt } = useQuery({
     queryKey: queryKeys.myAppointments,
-    queryFn: appointmentsApi.mine,
+    queryFn: () => appointmentsApi.mine(),
   })
 
   const { upcoming, past } = useMemo(() => {
@@ -37,7 +37,10 @@ export function AppointmentsPage() {
       <PageHeader title="My appointments" />
       {error && <ErrorBanner>{messageOf(error)}</ErrorBanner>}
       {notice && (
-        <p role="status" className="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+        <p
+          role="status"
+          className="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+        >
           {notice}
         </p>
       )}
@@ -87,9 +90,11 @@ export function AppointmentsPage() {
 }
 
 function AppointmentRow({ appointment: a, onCancel }: { appointment: Appointment; onCancel?: () => void }) {
-  const status = a.status === 'CANCELLED' ? 'CANCELLED' : onCancel ? 'CONFIRMED' : 'PAST'
+  const status = a.status !== 'CONFIRMED' ? a.status : onCancel ? 'CONFIRMED' : 'PAST'
   return (
-    <li className={`flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 ${status === 'CONFIRMED' ? '' : 'opacity-75'}`}>
+    <li
+      className={`flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 ${status === 'CONFIRMED' ? '' : 'opacity-75'}`}
+    >
       <DoctorAvatar name={a.slot.doctor.name} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
