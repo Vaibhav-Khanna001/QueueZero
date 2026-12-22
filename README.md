@@ -192,7 +192,7 @@ npm run dev
 
 ### Demo accounts
 
-Created by `npm run seed`, along with nine doctors and a few days of open slots.
+Created by `npm run seed`, along with fifteen doctors and a few days of open slots.
 
 | Role | Email | Password |
 |---|---|---|

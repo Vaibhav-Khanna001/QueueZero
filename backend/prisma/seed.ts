@@ -1,5 +1,5 @@
 /**
- * Demo data: nine doctors, one patient, five days of open slots and one booking.
+ * Demo data: fifteen doctors, one patient, five days of open slots and one booking.
  * Idempotent: safe to run again at any time (users are upserted by email,
  * duplicate slots are skipped, and the demo booking is only made once).
  *
@@ -62,6 +62,35 @@ const doctors = [
     name: 'Dr. Farah Ali',
     email: `farah@${DOMAIN}`,
     specialization: 'Ophthalmologist',
+  },  {
+    name: 'Dr. Aditya Joshi',
+    email: `aditya@${DOMAIN}`,
+    specialization: 'Neurologist',
+  },
+  {
+    name: 'Dr. Ishita Banerjee',
+    email: `ishita@${DOMAIN}`,
+    specialization: 'Endocrinologist',
+  },
+  {
+    name: 'Dr. Rahul Verma',
+    email: `rahul@${DOMAIN}`,
+    specialization: 'Gastroenterologist',
+  },
+  {
+    name: 'Dr. Sneha Kulkarni',
+    email: `sneha@${DOMAIN}`,
+    specialization: 'Dentist',
+  },
+  {
+    name: 'Dr. Imran Qureshi',
+    email: `imran@${DOMAIN}`,
+    specialization: 'Pulmonologist',
+  },
+  {
+    name: 'Dr. Tara Fernandes',
+    email: `tara@${DOMAIN}`,
+    specialization: 'Nephrologist',
   },
 ];
 const patient = { name: 'Riya Sharma', email: `patient@${DOMAIN}` };
