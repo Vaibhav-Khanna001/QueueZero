@@ -7,6 +7,7 @@ import type {
   PublishManyInput,
   PublishSlotsInput,
   RegisterInput,
+  Review,
   Slot,
   User,
   VisitOutcome,
@@ -21,6 +22,7 @@ export const authApi = {
 
 export const doctorsApi = {
   list: () => api<Doctor[]>('/doctors'),
+  reviews: (doctorId: string) => api<Review[]>(`/doctors/${doctorId}/reviews`),
   slots: (doctorId: string, from: string, to: string) =>
     api<Slot[]>(`/doctors/${doctorId}/slots`, { query: { from, to } }),
 }
@@ -37,6 +39,10 @@ export const appointmentsApi = {
     api<Appointment>('/appointments', { method: 'POST', body: { slotId, reason } }),
   mine: (range?: { from: string; to: string }) => api<Appointment[]>('/appointments/me', { query: range }),
   cancel: (id: string) => api<Appointment>(`/appointments/${id}/cancel`, { method: 'PATCH' }),
+  reschedule: (id: string, slotId: string) =>
+    api<Appointment>(`/appointments/${id}/reschedule`, { method: 'POST', body: { slotId } }),
+  review: (id: string, rating: number, comment?: string) =>
+    api<Appointment>(`/appointments/${id}/review`, { method: 'POST', body: { rating, comment } }),
   setOutcome: (id: string, status: VisitOutcome) =>
     api<Appointment>(`/appointments/${id}/outcome`, { method: 'PATCH', body: { status } }),
   setNotes: (id: string, notes: string) =>
@@ -60,5 +66,6 @@ export const queryKeys = {
   slots: (doctorId: string) => ['doctors', doctorId, 'slots'] as const,
   myAppointments: ['appointments', 'me'] as const,
   insights: ['insights'] as const,
+  reviews: (doctorId: string) => ['doctors', doctorId, 'reviews'] as const,
   patientHistory: (patientId: string) => ['appointments', 'patient', patientId] as const,
 }

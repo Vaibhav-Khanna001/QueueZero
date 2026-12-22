@@ -25,6 +25,16 @@ export interface Doctor {
   id: string
   name: string
   specialization: string | null
+  /** Present in the directory listing. */
+  rating?: { average: number | null; count: number }
+  nextAvailableAt?: string | null
+}
+
+export interface Review {
+  rating: number
+  comment: string | null
+  reviewedAt: string | null
+  patientName: string
 }
 
 export type SlotStatus = 'AVAILABLE' | 'BOOKED'
@@ -50,6 +60,9 @@ export interface Appointment {
   outcomeAt: string | null
   /** The doctor's private notes. Only present in a doctor's view. */
   notes?: string | null
+  rating?: number | null
+  review?: string | null
+  reviewedAt?: string | null
   slot: Omit<Slot, 'status'> & { doctor: Doctor }
   /** Only present in a doctor's view. */
   patient?: { id: string; name: string }

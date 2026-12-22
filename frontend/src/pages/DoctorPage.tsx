@@ -6,15 +6,9 @@ import { appointmentsApi, doctorsApi, queryKeys } from '../api/endpoints'
 import type { Slot } from '../api/types'
 import { DoctorAvatar } from '../components/DoctorAvatar'
 import { Modal } from '../components/Modal'
+import { Stars } from '../components/Stars'
 import { Button, EmptyState, ErrorBanner, PageSpinner } from '../components/ui'
-import {
-  addDays,
-  formatLongDate,
-  formatTime,
-  nextDays,
-  relativeDayLabel,
-  toDateKey,
-} from '../lib/dates'
+import { addDays, formatDate, formatLongDate, formatTime, nextDays, relativeDayLabel, toDateKey } from '../lib/dates'
 import { messageOf } from '../lib/errors'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
@@ -37,8 +31,7 @@ export function DoctorPage() {
 
   const slots = useQuery({
     queryKey: queryKeys.slots(id),
-    queryFn: () =>
-      doctorsApi.slots(id, days[0].toISOString(), addDays(days[0], DAYS).toISOString()),
+    queryFn: () => doctorsApi.slots(id, days[0].toISOString(), addDays(days[0], DAYS).toISOString()),
     refetchInterval: 30_000,
   })
 
@@ -60,8 +53,7 @@ export function DoctorPage() {
   const daySlots = byDay.get(activeKey) ?? []
 
   const book = useMutation({
-    mutationFn: ({ slotId, reason }: { slotId: string; reason?: string }) =>
-      appointmentsApi.book(slotId, reason),
+    mutationFn: ({ slotId, reason }: { slotId: string; reason?: string }) => appointmentsApi.book(slotId, reason),
     onSuccess: (appointment) => {
       setPending(null)
       setNotice({
@@ -120,6 +112,15 @@ export function DoctorPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{doctor?.name ?? 'Doctor'}</h1>
           <p className="text-slate-600">{doctor?.specialization ?? 'General practice'}</p>
+          {doctor?.rating?.average != null && (
+            <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-600">
+              <Stars value={doctor.rating.average} />
+              <span className="font-medium text-slate-800">{doctor.rating.average.toFixed(1)}</span>
+              <span>
+                from {doctor.rating.count} review{doctor.rating.count === 1 ? '' : 's'}
+              </span>
+            </p>
+          )}
         </div>
       </header>
 
@@ -165,7 +166,9 @@ export function DoctorPage() {
                   {relativeDayLabel(day)}
                 </span>
                 <span className="block text-lg font-semibold">{day.getDate()}</span>
-                <span className={`block text-xs ${active ? 'text-teal-50' : open ? 'text-teal-700' : 'text-slate-400'}`}>
+                <span
+                  className={`block text-xs ${active ? 'text-teal-50' : open ? 'text-teal-700' : 'text-slate-400'}`}
+                >
                   {open ? `${open} open` : 'None'}
                 </span>
               </button>
@@ -218,13 +221,15 @@ export function DoctorPage() {
         )}
       </section>
 
+      <Reviews doctorId={id} />
+
       <Modal open={pending !== null} title="Confirm your appointment" onClose={() => setPending(null)}>
         {pending && (
           <form onSubmit={handleConfirm} className="space-y-4">
             <p className="text-slate-700">
               <span className="font-semibold">{doctor?.name}</span> on{' '}
-              <span className="font-semibold">{formatLongDate(pending.startsAt)}</span>,{' '}
-              {formatTime(pending.startsAt)}–{formatTime(pending.endsAt)}
+              <span className="font-semibold">{formatLongDate(pending.startsAt)}</span>, {formatTime(pending.startsAt)}–
+              {formatTime(pending.endsAt)}
             </p>
             <div>
               <label htmlFor="reason" className="block text-sm font-medium text-slate-700">
@@ -253,5 +258,33 @@ export function DoctorPage() {
         )}
       </Modal>
     </>
+  )
+}
+
+function Reviews({ doctorId }: { doctorId: string }) {
+  const { data, error } = useQuery({
+    queryKey: queryKeys.reviews(doctorId),
+    queryFn: () => doctorsApi.reviews(doctorId),
+  })
+  if (error) return null
+  if (!data?.length) return null
+  return (
+    <section className="mt-10" aria-labelledby="reviews-heading">
+      <h2 id="reviews-heading" className="mb-3 font-semibold text-slate-800">
+        What patients say
+      </h2>
+      <ul className="grid gap-3 sm:grid-cols-2">
+        {data.map((r, i) => (
+          <li key={i} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <Stars value={r.rating} />
+              {r.reviewedAt && <span className="text-xs text-slate-500">{formatDate(r.reviewedAt)}</span>}
+            </div>
+            {r.comment && <p className="mt-2 text-sm text-slate-700">“{r.comment}”</p>}
+            <p className="mt-2 text-xs font-medium text-slate-500">{r.patientName}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
