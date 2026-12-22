@@ -1,5 +1,6 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 /**
@@ -10,6 +11,11 @@ export function configureApp(app: INestApplication): void {
   const config = app.get(ConfigService);
 
   app.setGlobalPrefix('api');
+
+  // Render's load balancer is the one proxy in front: req.ip is the address it appends to
+  // X-Forwarded-For, so a client can't choose its own IP for the login rate limit.
+  // Without a proxy (local development) a forged header would be believed; harmless there.
+  (app as NestExpressApplication).set('trust proxy', 1);
 
   app.useGlobalPipes(
     new ValidationPipe({
