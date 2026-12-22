@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import type { Role } from '../api/types'
 import { PageSpinner } from '../components/ui'
+import { LandingPage } from '../pages/LandingPage'
 import { homePath, useAuth } from './auth-context'
 
 /** Renders child routes only for a signed-in user, and only for `role` when given. */
@@ -22,8 +23,9 @@ export function GuestRoute() {
   return <Outlet />
 }
 
+/** `/`: the landing page for visitors, the role's home page for a signed-in user. */
 export function HomeRedirect() {
   const { user, loading } = useAuth()
   if (loading) return <PageSpinner />
-  return <Navigate to={user ? homePath(user.role) : '/login'} replace />
+  return user ? <Navigate to={homePath(user.role)} replace /> : <LandingPage />
 }

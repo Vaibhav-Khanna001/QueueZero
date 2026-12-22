@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { homePath, useAuth } from '../auth/auth-context'
+import { useDemoLogin } from '../auth/useDemoLogin'
 import { Button, Card, ErrorBanner, Field } from '../components/ui'
 import { messageOf } from '../lib/errors'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
@@ -12,6 +13,7 @@ export function LoginPage() {
   const location = useLocation()
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const demo = useDemoLogin()
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -43,6 +45,33 @@ export function LoginPage() {
             Log in
           </Button>
         </form>
+
+        <div className="mt-6 border-t border-slate-100 pt-6">
+          <p className="text-center text-sm text-slate-600">Just looking around? Use a demo account:</p>
+          {demo.error && (
+            <div className="mt-3">
+              <ErrorBanner>{demo.error}</ErrorBanner>
+            </div>
+          )}
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => demo.loginAs('DOCTOR')}
+              loading={demo.pending === 'DOCTOR'}
+              disabled={demo.pending !== null || submitting}
+            >
+              Demo doctor
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => demo.loginAs('PATIENT')}
+              loading={demo.pending === 'PATIENT'}
+              disabled={demo.pending !== null || submitting}
+            >
+              Demo patient
+            </Button>
+          </div>
+        </div>
 
         <p className="mt-6 text-center text-sm text-slate-600">
           New here?{' '}
