@@ -42,6 +42,8 @@ model User {
   passwordHash   String        @map("password_hash")
   role           Role
   specialization String?
+  /// Throwaway users made by the race demo; hidden from the directory and deleted after 10 minutes.
+  ephemeral      Boolean       @default(false)
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   slots          Slot[]
   appointments   Appointment[]

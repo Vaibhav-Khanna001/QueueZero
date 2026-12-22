@@ -29,10 +29,15 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   body?: unknown
   query?: Record<string, string | undefined>
+  /** Send this token instead of the signed-in user's (the race demo's throwaway patients). */
+  token?: string
 }
 
-export async function api<T>(path: string, { method = 'GET', body, query }: RequestOptions = {}): Promise<T> {
-  const token = tokenStore.get()
+export async function api<T>(
+  path: string,
+  { method = 'GET', body, query, token: as }: RequestOptions = {},
+): Promise<T> {
+  const token = as ?? tokenStore.get()
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
@@ -49,12 +54,13 @@ export async function api<T>(path: string, { method = 'GET', body, query }: Requ
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-  // Reads and auth calls are safe to repeat; a booking or cancel is not, so it fails fast instead.
-  const res = await (method === 'GET' || path.startsWith('/auth/') ? sendWhileWaking(send) : sendOnce(send))
+  // Reads, auth and demo set-up are safe to repeat; a booking or cancel is not, so it fails fast instead.
+  const repeatable = method === 'GET' || path.startsWith('/auth/') || path.startsWith('/demo/')
+  const res = await (repeatable ? sendWhileWaking(send) : sendOnce(send))
 
   const data: unknown = res.status === 204 ? null : await res.json().catch(() => null)
   if (!res.ok) {
-    if (res.status === 401 && token) onUnauthorized?.()
+    if (res.status === 401 && token && !as) onUnauthorized?.()
     throw new ApiError(res.status, errorMessage(data, res.statusText))
   }
   return data as T

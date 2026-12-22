@@ -20,4 +20,8 @@ export class LoginThrottlerGuard extends ThrottlerGuard {
         : '';
     return Promise.resolve(`${req.ip ?? 'unknown'}|${email}`);
   }
+
+  protected override getErrorMessage(): Promise<string> {
+    return Promise.resolve('Too many login attempts. Try again in a minute.');
+  }
 }

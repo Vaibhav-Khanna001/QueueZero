@@ -37,7 +37,7 @@ export class DoctorsService {
   async list(): Promise<DoctorListing[]> {
     const [doctors, ratings, next] = await Promise.all([
       this.prisma.user.findMany({
-        where: { role: Role.DOCTOR },
+        where: { role: Role.DOCTOR, ephemeral: false },
         select: { id: true, name: true, specialization: true },
         orderBy: { name: 'asc' },
       }),

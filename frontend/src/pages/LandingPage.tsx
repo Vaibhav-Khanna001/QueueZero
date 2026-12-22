@@ -76,6 +76,11 @@ export function LandingPage() {
           </Button>
         </div>
         <p className="mt-3 text-sm text-slate-500">One click, no sign-up: you land in a demo account with real data.</p>
+        <p className="mt-4">
+          <Link to="/race" className="text-sm font-semibold text-teal-700 underline underline-offset-4">
+            Watch 25 patients race for one slot →
+          </Link>
+        </p>
         {error && (
           <div className="mx-auto mt-4 max-w-md text-left">
             <ErrorBanner>{error}</ErrorBanner>

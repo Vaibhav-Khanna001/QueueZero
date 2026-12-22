@@ -10,6 +10,7 @@ import { DoctorPage } from './pages/DoctorPage'
 import { DoctorsPage } from './pages/DoctorsPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { RacePage } from './pages/RacePage'
 import { RegisterPage } from './pages/RegisterPage'
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<HomeRedirect />} />
+        <Route path="/race" element={<RacePage />} />
         <Route element={<GuestRoute />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />

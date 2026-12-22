@@ -66,6 +66,12 @@ export const notificationsApi = {
   markAllRead: () => api<null>('/notifications/read', { method: 'POST' }),
 }
 
+export const demoApi = {
+  startRace: () => api<{ slotId: string; tokens: string[] }>('/demo/race', { method: 'POST' }),
+  bookAs: (token: string, slotId: string) =>
+    api<Appointment>('/appointments', { method: 'POST', body: { slotId }, token }),
+}
+
 /** React Query keys, in one place so mutations can invalidate the right data. */
 export const queryKeys = {
   doctors: ['doctors'] as const,
